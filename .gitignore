@@ -1,0 +1,29 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# data (raw and processed are rebuilt by scripts; sample/ and eval/ are versioned)
+data/raw/
+data/processed/
+
+# LLM response cache and model/index caches
+.cache/
+*.faiss
+*.npy
+
+# python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# editors / OS
+.DS_Store
+.vscode/
+.idea/
+
+# local Claude Code settings
+.claude/settings.local.json
