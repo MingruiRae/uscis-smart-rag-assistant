@@ -15,7 +15,7 @@ Reviewers set ``keep`` to y/n and edit cells, then run
 
 Usage:
     python -m src.data.make_eval_candidates --chunks data/processed/chunks.jsonl \
-        --n 40 --name A --out data/eval/candidates_A.csv --seed 42
+        --n 15 --name A --out data/eval/candidates_A.csv --seed 42
 """
 
 from __future__ import annotations
@@ -103,7 +103,7 @@ def write_csv(rows: list[dict], path: str | Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Draft eval questions with the LLM.")
     parser.add_argument("--chunks", default=str(DEFAULT_CHUNKS))
-    parser.add_argument("--n", type=int, default=40, help="number of chunks to sample")
+    parser.add_argument("--n", type=int, default=15, help="number of chunks to sample")
     parser.add_argument("--offset", type=int, default=0, help="start position in seeded order")
     parser.add_argument("--name", required=True, help="reviewer name, used in qids")
     parser.add_argument("--out", default=None)

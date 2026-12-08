@@ -4,7 +4,7 @@ Northeastern CS 5100 课程项目。系统针对 USCIS 表格 I-485 和 I-765 �
 
 > ⚠️ 本系统只提供一般信息，**不提供法律建议**。数据快照约为 2025 年 5–6 月。
 
-项目背景、约束和数据格式约定都写在 [CLAUDE.md](CLAUDE.md)，分工和每天的任务见 [TASKS.md](TASKS.md)。
+项目背景、约束和数据格式约定都写在 [CLAUDE.md](CLAUDE.md)，分工和每天的任务见 [TASKS.md](TASKS.md)，每一步具体怎么做见 [GUIDE.md](GUIDE.md)。
 
 ---
 
@@ -52,7 +52,7 @@ pytest                               # 应显示 "27 passed, 17 xfailed" 左右�
 |---|---|---|
 | 构建语料 | A | `python -m src.data.build_corpus --scope core` → `data/processed/chunks.jsonl` + `metadata.json` |
 | Q&A 对齐检查 | A | `python -m src.data.check_qa_alignment --chunks data/processed/chunks.jsonl` |
-| 生成候选题 | C（三人都用） | `python -m src.data.make_eval_candidates --chunks data/processed/chunks.jsonl --name A --n 40 --offset 0` |
+| 生成候选题 | C（三人都用） | `python -m src.data.make_eval_candidates --chunks data/processed/chunks.jsonl --name A --n 15 --offset 0` |
 | CSV → 评估题 | 各自 | `python -m src.data.merge_eval convert --csv data/eval/candidates_A.csv --name A` |
 | 合并评估集 | A | `python -m src.data.merge_eval merge --chunks data/processed/chunks.jsonl` |
 | BM25 查询 | A | `python -m src.retrieval.bm25 --query "work permit" --k 5` |
