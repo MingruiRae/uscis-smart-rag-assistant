@@ -4,7 +4,7 @@ Northeastern CS 5100 课程项目。系统针对 USCIS 表格 I-485 和 I-765 �
 
 > ⚠️ 本系统只提供一般信息，**不提供法律建议**。数据快照约为 2025 年 5–6 月。
 
-项目背景、约束和数据格式约定都写在 [CLAUDE.md](CLAUDE.md)，分工和每天的任务见 [TASKS.md](TASKS.md)，每一步具体怎么做见 [GUIDE.md](GUIDE.md)。
+项目背景、约束和数据格式约定都写在 [CLAUDE.md](CLAUDE.md)，分工和任务顺序见 [TASKS.md](TASKS.md)，每一步具体怎么做见 [GUIDE.md](GUIDE.md)。
 
 ---
 
@@ -46,7 +46,7 @@ pytest                               # 应显示 "27 passed, 17 xfailed" 左右�
 
 ## 3. 各模块如何运行
 
-所有命令都在仓库根目录执行。每个脚本都支持 `--help`。在第 3 天拿到真实数据之前，默认读取 `data/sample/`。
+所有命令都在仓库根目录执行。每个脚本都支持 `--help`。在拿到真实数据（交接点 ②）之前，默认读取 `data/sample/`。
 
 | 步骤 | 负责人 | 命令 |
 |---|---|---|
@@ -72,13 +72,13 @@ pytest                               # 应显示 "27 passed, 17 xfailed" 左右�
 ## 4. Git 协作流程
 
 1. **每人一个分支**：`a-data`、`b-retrieval`、`c-rag`，或者按功能命名，例如 `a/bm25`。
-2. **每天早上先同步 main**：
+2. **每次开工前先同步 main**：
    ```bash
    git checkout main && git pull
    git checkout <我的分支> && git merge main     # 或 git rebase main
    ```
 3. **小步提交**：每完成一个函数（连同它的测试）就提交一次，提交信息写清楚做了什么。
-4. **每天至少 push 一次**：`git push -u origin <我的分支>`
+4. **每次收工前 push**：`git push -u origin <我的分支>`
 5. **用 PR 合并到 main**：在 GitHub 上开 Pull Request，先确认 `pytest` 全部通过（没有 failed），再请另一位组员看一眼后合并。不要直接往 main 推送。
 6. **改数据格式约定**（CLAUDE.md 里的那一节）之前，必须先在群里通知全组。约定、`src/common/schema.py`、`data/sample/` 和测试要在同一个 PR 里一起改。
 7. **不要提交**：`.env`、`data/raw/`、`data/processed/`、`.cache/`、模型文件。这些已经在 `.gitignore` 中。

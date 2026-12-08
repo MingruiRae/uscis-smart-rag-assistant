@@ -1,11 +1,9 @@
-# TASKS — 分工与时间表
-
-第 1 天 = 2026-12-07，第 8 天 = 2026-12-14。
+# TASKS — 分工与任务顺序
 
 具体怎么做见 [GUIDE.md](GUIDE.md)。
 
 分工原则：每人负责一段完整的流程，同时承担三分之一的评估集，并撰写报告的一部分。
-除了三个交接点，其余时间各自用 `data/sample/` 的假数据独立开发。
+除了几个交接点，其余时间各自用 `data/sample/` 的假数据独立开发。
 
 ## 分工
 
@@ -57,60 +55,102 @@
 
 ---
 
-## 三个交接点
+## 先后顺序与依赖
 
-| # | 时间 | 交付人 | 交付内容 | 接收方需要做什么 |
-|---|---|---|---|---|
-| 1 | **第 2 天结束** | [C] | `llm.py` 用真实 key 测通，`make_eval_candidates.py` 可用 | 三人开始用它生成候选题 |
-| 2 | **第 3 天上午** | [A] | 真实的 `data/processed/chunks.jsonl` + `metadata.json`（体积大，不进 git；通过网盘共享，或者让大家本地运行 `build_corpus.py`） | B、C 把 `--chunks` 或 `CHUNKS_PATH` 换成真实路径 |
-| 3 | **第 4 天** | 全员 | `eval_part_A/B/C.jsonl` 提交 PR | [A] 运行 `merge_eval merge`，得到 `eval_set.jsonl` |
+不按天划分，只看**先后顺序**：一项任务的"前置"都完成了，就可以开始做。
+没有前置的任务，随时都可以用 `data/sample/` 的假数据开始。
 
-> 交接点 2 的注意事项：`chunks.jsonl` 必须用同一个版本，否则 chunk_id 和 dense 索引对不上。建议 A 在群里发出 `metadata.json` 里的行数和 `sha1sum chunks.jsonl` 的结果，大家各自核对。
+### 整体流程
 
----
+```
+阶段 0  全员准备（clone、环境、API key、分支）
+   │
+阶段 1  三人并行，用假数据开发，互不等待
+   │    A: 清洗 → 构建语料 → 交出 chunks.jsonl ──────┐ ②
+   │    C: 测通 llm.py → 出题脚本 ───────────────────┤ ①
+   │    B: dense、eval_retrieval、rerank（全部可先用假数据）
+   │    A: BM25、Streamlit 界面（可先用假数据）
+   │    C: generate.py、verify.py 的代码（可先用假数据）
+   │                                              ▼
+阶段 2  ① + ② 都完成 → 全员出题、审核 → A 合并评估集 ③
+   │
+阶段 3  ③ 完成 → B 跑检索实验 ④ → C 调阈值、跑回答实验 → A 把验证模块接进演示
+   │
+阶段 4  分析结果 → 写报告 → 做幻灯片 → 排练
+```
 
-## 按天任务清单
+**关键路径**（最容易拖慢全组的一条线）：
+A 交出 chunks.jsonl、C 交出出题脚本 → 全员出题 → 合并评估集 → B 的检索结果 → C 的回答实验 → 报告。
+所以 **A 的数据处理和 C 的出题脚本要最先做**。
 
-### 第 1 天（今天）— 搭建
-- [ ] 全员：clone 仓库，建 venv，`pip install -r requirements.txt`，运行 `pytest`，确认没有 failed
-- [ ] 全员：申请 Gemini 和 / 或 Groq 的免费 key，填进自己的 `.env`
-- [ ] 全员：建自己的分支并 push
-- [ ] 全员：通读 CLAUDE.md 里的"数据格式约定"
+### 四个交接点
 
-### 第 2 天
-- [ ] A：下载 content 子集 → `clean.py`（规范化、两步去重、删导航栏、删短块）→ `build_corpus.py` 的过滤和统计
-- [ ] B：用样本数据写 `dense.py`（含磁盘缓存），验证 `hybrid.py` 的 RRF
-- [ ] C：用真实 key 测通 `llm.py` 和 `cache.py`，写完 `make_eval_candidates.py` → **交接点 1**
+| # | 交付人 | 交付内容 | 完成后谁可以开始什么 |
+|---|---|---|---|
+| ① | [C] | `llm.py` 用真实 key 测通，`make_eval_candidates.py` 合并进 main | 和 ② 一起完成后，全员出题 |
+| ② | [A] | 真实的 `data/processed/chunks.jsonl` 和 `metadata.json`（体积大，不进 git，用网盘共享，并在群里发出 `shasum` 的结果） | B、C 把 `--chunks` 或 `CHUNKS_PATH` 换成真实路径；B 重建 dense 索引；和 ① 一起完成后，全员出题 |
+| ③ | 全员 → [A] | 每人的 `eval_part_<名字>.jsonl` 提交 PR，A 运行 `merge_eval merge`，得到 `eval_set.jsonl` | B 跑正式检索实验；C 调阈值、跑回答实验 |
+| ④ | [B] | `results/retrieval_main_runs.jsonl`（含每题的 top1_score） | C 用它调拒答阈值 |
 
-### 第 3 天
-- [ ] A：上午 **交付 chunks.jsonl（交接点 2）**；写 BM25；运行 `check_qa_alignment.py` 并在群里汇报结论
-- [ ] B：写 `eval_retrieval.py`（evaluate、aggregate、plot），先在样本数据上跑通，再切换到真实 chunks
-- [ ] C：写 `generate.py`（prompt、引用解析、证据不足的处理）
-- [ ] 全员：生成各自的候选题 CSV，开始审核和标注
+> ② 的注意事项：三人必须用同一份 `chunks.jsonl`，否则 chunk_id 和 dense 索引对不上。交付后原则上不再修改；如果非改不可，要通知全组。
 
-### 第 4 天
-- [ ] 全员：提交 `eval_part_<名字>.jsonl` → A 合并 → **交接点 3**
-- [ ] B：得到第一版检索结果（bm25 / dense / hybrid）
-- [ ] C：完成 `verify.py`（阈值拒答 + 逐句 NLI）
-- [ ] A：完成 Streamlit 界面
+### 每个人的任务顺序
 
-### 第 5 天 — 完整实验
-- [ ] B：跑 hybrid_rerank，做 bge-small vs bge-base 对比，结果写到 `results/`
-- [ ] C：在 dev 划分上调阈值，用 API 跑完整的 RAG 评估（有 / 无验证）
-- [ ] A：把 verify 接入演示界面，在真实数据上测试演示
+编号表示建议顺序；"前置"列出必须先完成的事。前置写"无"的任务可以随时开始，并且可以和别的任务交替做。
 
-### 第 6 天 — 分析
-- [ ] B：按 q_type 分析检索结果，出图（Recall@5、MRR、延迟）
-- [ ] C：按 q_type 分析回答质量，整理错误案例（幻觉、错误引用、过度拒答）
-- [ ] A：完善演示，准备 3–5 个演示问题（包括一个 out_of_scope 题）
+**[A]**
 
-### 第 7 天 — 报告和幻灯片
-- [ ] A：引言、数据与预处理、系统概览，以及对应的幻灯片
-- [ ] B：检索方法、检索结果，以及对应的幻灯片
-- [ ] C：RAG、验证模块、回答质量结果，以及对应的幻灯片
+| 步骤 | 任务 | 前置 |
+|---|---|---|
+| A1 | `clean.py`：URL 规范化、两步去重、删导航栏、删短块 | 无 |
+| A2 | `build_corpus.py`：过滤、统计；和组员商量后确定纳入范围 | A1 |
+| A3 | **交出 chunks.jsonl（交接点 ②）** | A2 |
+| A4 | `bm25.py` | 无（假数据即可） |
+| A5 | `check_qa_alignment.py`，在群里汇报结论 | A3 |
+| A6 | 出题、审核自己那一份评估题 | ① ② |
+| A7 | **合并评估集（交接点 ③）** | 三人的评估题都提交 |
+| A8 | Streamlit 界面 | 无（先用假的 result 显示） |
+| A9 | 把 verify 接进演示，准备演示问题 | C4、C6 |
+| A10 | 报告：引言、数据与预处理、系统概览，以及对应的幻灯片 | A3、A7 |
 
-### 第 8 天 — 缓冲 + 排练
-- [ ] 修 bug，补实验，统一报告格式，演示排练（按时长计时）
+**[B]**
+
+| 步骤 | 任务 | 前置 |
+|---|---|---|
+| B1 | `dense.py`（含磁盘缓存） | 无 |
+| B2 | 确认 hybrid（RRF）可用 | B1；跑真实的 BM25+dense 要等 A4 |
+| B3 | `eval_retrieval.py`（评估、汇总、画图） | 无（假数据即可） |
+| B4 | `rerank.py` | 无 |
+| B5 | 用真实 chunks 重建 dense 索引；bge-base 的索引也可以提前建 | ② |
+| B6 | 出题、审核自己那一份评估题 | ① ② |
+| B7 | **正式检索实验**：bm25 / dense / hybrid / hybrid_rerank，交出 runs 文件（交接点 ④） | ③、A4、B1–B5 |
+| B8 | 嵌入模型对比（bge-small vs bge-base） | B7 |
+| B9 | 按 q_type 分析、出图、错误案例 | B7、B8 |
+| B10 | 报告：检索方法与结果，以及对应的幻灯片 | B9 |
+
+**[C]**
+
+| 步骤 | 任务 | 前置 |
+|---|---|---|
+| C1 | 用真实 key 测通 `llm.py` / `cache.py` | 无 |
+| C2 | **`make_eval_candidates.py`（交接点 ①）** | C1 |
+| C3 | `generate.py` | 无（mock LLM 即可） |
+| C4 | `verify.py` 的代码（阈值拒答 + 逐句 NLI） | 无 |
+| C5 | 出题、审核自己那一份评估题 | ① ② |
+| C6 | 在 dev 划分上调阈值，生成 `results/thresholds.json` | ③、④ |
+| C7 | `eval_answers.py` 和完整的回答实验（有 / 无验证） | C3、C4、C6 |
+| C8 | 按 q_type 分析，整理错误案例 | C7 |
+| C9 | 报告：RAG、验证模块、回答质量结果，以及对应的幻灯片 | C8 |
+
+### 全员收尾（所有实验完成后）
+- [ ] 一起写结论与局限、摘要
+- [ ] 合并幻灯片，统一格式
+- [ ] 按时长排练演示
+
+### 如果某个人暂时没时间
+- 前置为"无"的任务不会卡住别人，可以往后放。
+- **会卡住别人的只有四个交接点（① ② ③ ④）**。如果你负责的交接点要延后，提前在群里说，别人可以先做自己前置为"无"的任务。
+- 等待期间还能做的事：给自己负责的模块补测试、在假数据上调 prompt 或参数、开始写报告里不依赖结果的部分（方法、数据处理流程）。
 
 ---
 

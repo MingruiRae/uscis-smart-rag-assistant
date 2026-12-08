@@ -1,6 +1,6 @@
 # CLAUDE.md — USCIS Smart RAG Assistant
 
-Course project for Northeastern CS 5100 (Foundations of AI). Team of 3 ([A], [B], [C]), 8 days.
+Course project for Northeastern CS 5100 (Foundations of AI). Team of 3 ([A], [B], [C]).
 Proposal: `docs/proposal.docx`.
 
 ## Project
@@ -159,4 +159,5 @@ results/                   experiment CSV/JSONL; results/figures/ for plots
 - Unimplemented functions raise `NotImplementedError`. Their tests carry
   `@todo("<owner>", ...)` (an xfail marker). Remove the marker when you implement the function.
 - Run `pytest` before every PR. Slow tests that download models run with `pytest -m slow`.
-- Workflow: one branch per person, small PRs into `main`, pull `main` every morning, push at least daily.
+- Work is ordered by dependencies, not by days (see TASKS.md, steps A1…, B1…, C1… and handoffs ①–④).
+- Workflow: one branch per person, small PRs into `main`, pull `main` before each work session, push at the end of each session.
