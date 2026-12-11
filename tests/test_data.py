@@ -230,3 +230,45 @@ def test_merge_rejects_duplicates_and_unknown_urls(tmp_path, sample_eval):
         merge_eval.merge_parts([tmp_path / "eval_part_A.jsonl", tmp_path / "eval_part_B.jsonl"])
     with pytest.raises(ValueError, match="not in corpus"):
         merge_eval.merge_parts([tmp_path / "eval_part_A.jsonl"], known_doc_ids=set())
+
+
+def test_time_sensitive_modes():
+    row = {"question": "What is the I-485 filing fee?", "answer": "$1,440", "time_sensitive": False}
+    assert check_qa_alignment.is_time_sensitive(row, "content")
+    assert not check_qa_alignment.is_time_sensitive(row, "flag")
+    rule = {"question": "When can I file Form I-485?", "answer": "When a visa is available.",
+            "time_sensitive": True}
+    assert not check_qa_alignment.is_time_sensitive(rule, "content")
+    assert check_qa_alignment.is_time_sensitive(rule, "flag")
+
+
+def test_classify_q_type():
+    cls = check_qa_alignment.classify_q_type
+    assert cls("Can I file Form I-765 with my I-485?", "") == "cross_form"
+    assert cls("What is Form I-485 used for?", "") == "exact"
+    assert cls("How do I become a permanent resident through marriage?", "unrelated text") == "paraphrase"
+
+
+def test_select_candidates_evidence_and_page_cap(tmp_path):
+    page = "https://www.uscis.gov/i-485"
+    chunks = [
+        dict(chunk_id="c1", doc_id=page, title="t", url=page, section="", text="Form I-485 asks about eligibility"),
+        dict(chunk_id="c2", doc_id=page, title="t", url=page, section="",
+             text="You may file Form I-485 when an immigrant visa is immediately available to you"),
+    ]
+    qa = [dict(qa_id=f"q{i}", question=f"When can I file Form I-485 case {i}?",
+               answer="You may file when an immigrant visa is immediately available.",
+               url=page + "/", time_sensitive=True, review_status="draft", split="train")
+          for i in range(5)]
+    qa.append(dict(qa_id="fee", question="What is the I-485 fee?", answer="$1,440", url=page))
+    rows, counts = check_qa_alignment.select_candidates(qa, chunks, "A", n=10, per_page=3)
+    assert counts["relevant_url_matched"] == 6 and counts["after_time_filter_content"] == 5
+    assert len(rows) == 3 and [r["qid"] for r in rows] == ["A-001", "A-002", "A-003"]
+    assert rows[0]["source_chunk_id"].split("|")[0] == "c2"
+    assert rows[0]["source"] == "nshportun/usa-immigration-law-qa:q0"
+
+    check_qa_alignment.write_candidates_csv(rows, tmp_path / "c.csv")
+    for row in csv.DictReader(open(tmp_path / "c.csv", encoding="utf-8")):
+        assert row["keep"] == ""
+    items = merge_eval.csv_to_items(tmp_path / "c.csv")
+    assert items == []  # nothing kept until reviewed
