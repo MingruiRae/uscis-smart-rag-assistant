@@ -129,11 +129,32 @@ def test_clean_pipeline_end_to_end():
     assert not out["content"].iloc[0].startswith("Skip to main content")
 
 
-@todo("A", "build_corpus.filter_core / filter_candidates")
 def test_filters():
     df = clean.add_normalized_url(raw_df())
     assert set(build_corpus.filter_core(df)["id"]) == {"1", "2", "3"}
     assert set(build_corpus.filter_candidates(df)["id"]) == {"1", "2", "4"}
+
+
+def test_filters_policy_manual_and_spanish():
+    df = clean.add_normalized_url(pd.DataFrame([
+        dict(id="pm7", url="https://www.uscis.gov/policy-manual/volume-7-part-a-chapter-1", title="Ch 1", content="x"),
+        dict(id="pm10", url="https://www.uscis.gov/policy-manual/volume-10", title="Vol 10", content="x"),
+        dict(id="pm1", url="https://www.uscis.gov/policy-manual/volume-1-part-a", title="Vol 1", content="x"),
+        dict(id="es", url="https://www.uscis.gov/es/green-card", title="Tarjeta", content="Formulario I-485"),
+    ]))
+    assert set(build_corpus.filter_core(df)["id"]) == {"pm7", "pm10"}
+    assert build_corpus.filter_candidates(df).empty
+
+
+def test_exclude_blank_form_pdfs():
+    base = "https://www.uscis.gov/sites/default/files/document/forms/"
+    blank = ["i-485.pdf", "i-765.pdf", "i-485supa.pdf", "i-485supj.pdf", "i-765v.pdf", "i-765ws.pdf"]
+    instr = ["i-485instr.pdf", "i-765instr.pdf", "i-765vinstr.pdf", "i-485supainstr.pdf", "i-485supjinstr.pdf"]
+    names = blank + instr
+    df = clean.add_normalized_url(pd.DataFrame(
+        [dict(id=n, url=base + n, title="PDF Document", content="Form I-485 text") for n in names]))
+    kept = build_corpus.exclude_docs(build_corpus.filter_core(df))
+    assert set(kept["id"]) == set(instr)
 
 
 def test_to_chunk_records_contract():
