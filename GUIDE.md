@@ -123,7 +123,7 @@ from datasets import load_dataset
 ds = load_dataset("0xrphl/USCIS-knowledge-base-full-website", "content", split="train")
 df = ds.to_pandas(); df.to_parquet("data/raw/content.parquet")   # 以后直接读 parquet
 print(df.shape, df.columns.tolist())
-print(df[df.chunk_num == 0].content.head(20).str[:400].tolist())  # 看导航栏长什么样
+print(df[df.chunk_num == 1].content.head(20).str[:400].tolist())  # 看导航栏长什么样（chunk_num 从 1 开始）
 ```
 如果 config 名或 split 名报错，去 HF 数据集页面确认。**只下载 content 子集，不下载 embeddings 子集。**
 
