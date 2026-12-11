@@ -172,7 +172,6 @@ def test_qa_relevance_pattern():
     assert not check_qa_alignment.is_relevant("How do I renew my passport?")
 
 
-@todo("A", "check_qa_alignment.alignment_report")
 def test_alignment_report():
     qa = [{"question": "What is I-485?", "answer": "...", "url": "https://www.uscis.gov/i-485/"},
           {"question": "Passport renewal?", "answer": "...", "url": "https://travel.state.gov/x"}]
