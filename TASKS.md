@@ -162,7 +162,7 @@ A 交出 chunks.jsonl、C 交出出题脚本 → 全员出题 → 合并评估�
 
 1. ```
    读 CLAUDE.md 和 src/data/clean.py。实现 dedup_by_page_chunk、strip_nav_boilerplate、dedup_by_text、drop_short。
-   先用 datasets 只加载 content 子集的前 2000 行，打印 20 个 chunk_num==0 的开头 400 个字符，据此写删除导航栏的规则
+   先用 datasets 只加载 content 子集的前 2000 行，打印 20 个 chunk_num==1 的开头 400 个字符，据此写删除导航栏的规则
    （对不以导航栏开头的文本必须原样返回）。created_at 要能处理缺失值和多种日期格式。
    完成后删除 tests/test_data.py 里对应的 @todo 标记，并确保 pytest 通过。
    ```

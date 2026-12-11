@@ -43,20 +43,86 @@ def test_text_hash_ignores_case_and_whitespace():
     assert clean.text_hash("A  b\nC") == clean.text_hash("a b c")
 
 
-@todo("A", "clean.dedup_by_page_chunk")
 def test_dedup_by_page_chunk_keeps_newest():
     df = clean.dedup_by_page_chunk(clean.add_normalized_url(raw_df()))
     first = df[(df["doc_id"] == "https://www.uscis.gov/i-485") & (df["chunk_num"] == 0)]
     assert list(first["id"]) == ["2"]
 
 
-@todo("A", "clean.strip_nav_boilerplate")
 def test_strip_nav_boilerplate():
     assert clean.strip_nav_boilerplate(NAV + BODY).startswith("Use Form I-485")
     assert clean.strip_nav_boilerplate(BODY) == BODY
 
 
-@todo("A", "clean pipeline")
+def test_dedup_by_page_chunk_handles_missing_and_mixed_dates():
+    df = clean.add_normalized_url(raw_df().iloc[:2].copy())
+    df["created_at"] = [None, "June 1, 2025"]          # missing vs. a different format
+    assert list(clean.dedup_by_page_chunk(df)["id"]) == ["2"]
+    df["created_at"] = ["2025-06-01T00:00:00Z", "05/01/2025"]
+    assert list(clean.dedup_by_page_chunk(df)["id"]) == ["1"]
+    df["created_at"] = ["not a date", float("nan")]   # nothing parses -> deterministic tie-break
+    assert len(clean.dedup_by_page_chunk(df)) == 1
+
+
+def test_strip_nav_real_layout():
+    real = (
+        "Skip to main content\nAn official website of the United States government\xa0 Here's how you know\n"
+        "Español\n Multilingual Resources\n\t\nSign In\nTopics\nForms\nNewsroom\nCitizenship\nGreen Card\n"
+        "Laws\nTools\nMain navigation\nSkip to main content\nForms\nAll Forms\nBreadcrumb\n"
+        "Home Forms All Forms Application for Employment Authorization\n"
+        "I-765, Application for Employment Authorization\nAlert Type info\n\nBody text."
+    )
+    assert clean.strip_nav_boilerplate(real) == "I-765, Application for Employment Authorization\n\nBody text."
+    toc_only = real.split("Main navigation")[0] + "Policy Manual\nContents\nUpdates\nINA\nBook outline for Policy Manual\nVolume 1"
+    assert clean.strip_nav_boilerplate(toc_only) == ""
+    text = "Alert Type info\nSome body that mentions Skip to main content later."
+    assert clean.strip_nav_boilerplate(text) == text
+
+
+def test_strip_nav_continuation():
+    cont = "Part Q - Rescission\nVolume 8 - Admissibility\nBreadcrumb\nHome Policy Manual Volume 7\nChapter 1 - Purpose\nA. Purpose"
+    assert clean.strip_nav_continuation(cont) == "Chapter 1 - Purpose\nA. Purpose"
+    assert clean.strip_nav_continuation(BODY) == BODY
+    assert clean.strip_nav(NAV + BODY).startswith("Use Form I-485")
+
+
+def test_dedup_by_text_prefers_specific_canonical_page():
+    df = clean.add_normalized_url(pd.DataFrame([
+        dict(id="x", url="https://www.uscis.gov/book/export/html/1", content=BODY, chunk_num=7, total_chunks=500),
+        dict(id="y", url="https://www.uscis.gov/policy-manual/volume-7-part-a-chapter-1", content=BODY,
+             chunk_num=3, total_chunks=13),
+    ]))
+    assert list(clean.dedup_by_text(df)["id"]) == ["y"]
+
+
+FOOTER = (
+    "Last Reviewed/Updated:\n04/02/2025\nWas this page helpful?\nYes \nNo\nReturn to top\nTopics\nForms\n"
+    "Newsroom\nCitizenship\nGreen Card\nLaws\nTools\nContact USCIS\nAgency description\n\nUSCIS.gov\n\n"
+    "An official website of the U.S. Department of Homeland Security\n\nImportant links\nAbout USCIS\n"
+    "Accessibility\nBudget and Performance\nDHS Components\nFreedom of Information Act\nNo FEAR Act Data\n"
+    "Privacy and Legal Disclaimers\nSite Map\nOffice of the Inspector General\nThe White House\nUSA.gov"
+)
+
+
+def test_strip_page_footer():
+    assert clean.strip_page_footer(BODY + "\n" + FOOTER) == BODY.rstrip()
+    # footer cut off mid-line by the chunker
+    assert clean.strip_page_footer(BODY + "\n" + FOOTER[:FOOTER.index("Site Map") + 4]) == BODY.rstrip()
+    # a chunk that is only the tail of a footer
+    assert clean.strip_page_footer(FOOTER[FOOTER.index("USCIS.gov"):]) == ""
+    # customer-survey popup after the footer
+    popup = ("\nYour Opinion Matters\n\nThank you for visiting the USCIS website. We would like to invite you.\n\n"
+             "This survey is designed to measure your entire experience.\nNo, thanks\nYes, I'll Give Feedback")
+    assert clean.strip_page_footer(BODY + "\n" + FOOTER + popup) == BODY.rstrip()
+    # "Return to top" inside the body (FAQ pages) is not a footer
+    faq = "Q1: Can I file?\nA1: Yes.\nReturn to top\nQ2: When?\nA2: Later."
+    assert clean.strip_page_footer(faq) == faq
+    # no footer -> unchanged, even if the body ends with footer-like words
+    assert clean.strip_page_footer(BODY) == BODY
+    text = "File these forms:\nForms\nTools"
+    assert clean.strip_page_footer(text) == text
+
+
 def test_clean_pipeline_end_to_end():
     out = clean.clean(raw_df(), min_chars=50, verbose=False)
     assert len(out) == 1
