@@ -53,9 +53,10 @@ pytest                               # 应显示 "27 passed, 17 xfailed" 左右�
 | 构建语料 | A | `python -m src.data.build_corpus --scope core` → `data/processed/chunks.jsonl` + `metadata.json` |
 | Q&A 对齐检查 | A | `python -m src.data.check_qa_alignment --chunks data/processed/chunks.jsonl` |
 | 生成候选题 | C（三人都用） | `python -m src.data.make_eval_candidates --chunks data/processed/chunks.jsonl --name A --n 15 --offset 0` |
+| 合并候选题 | 各自 | `python -m src.data.combine_candidates --chunks data/processed/chunks.jsonl --name A --external data/eval/candidates_A_external.csv --llm data/eval/candidates_A_llm.csv --oos data/eval/oos_A.tsv`（外部题 + LLM 题去重 + 手写 out_of_scope，生成 `candidates_A.csv` 和 `review_A.md`；LLM 题请用 `--out` 另存，避免覆盖） |
 | CSV → 评估题 | 各自 | `python -m src.data.merge_eval convert --csv data/eval/candidates_A.csv --name A` |
 | 合并评估集 | A | `python -m src.data.merge_eval merge --chunks data/processed/chunks.jsonl` |
-| BM25 查询 | A | `python -m src.retrieval.bm25 --query "work permit" --k 5` |
+| BM25 查询 | B | `python -m src.retrieval.bm25 --query "work permit" --k 5` |
 | 稠密索引 | B | `python -m src.retrieval.dense --chunks data/processed/chunks.jsonl --build` |
 | 检索评估 | B | `python -m src.eval.eval_retrieval --methods bm25 dense hybrid hybrid_rerank --tag main` |
 | 单题 RAG | C | `python -m src.rag.generate --retriever hybrid --question "What is Form I-765?"` |
@@ -71,7 +72,7 @@ pytest                               # 应显示 "27 passed, 17 xfailed" 左右�
 
 ## 4. Git 协作流程
 
-1. **每人一个分支**：`a-data`、`b-retrieval`、`c-rag`，或者按功能命名，例如 `a/bm25`。
+1. **每人一个分支**：`a-data`、`b-retrieval`、`c-rag`，或者按功能命名，例如 `b/bm25`。
 2. **每次开工前先同步 main**：
    ```bash
    git checkout main && git pull

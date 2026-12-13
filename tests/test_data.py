@@ -4,7 +4,14 @@ import pandas as pd
 import pytest
 
 from src.common.io import write_jsonl
-from src.data import build_corpus, check_qa_alignment, clean, make_eval_candidates, merge_eval
+from src.data import (
+    build_corpus,
+    check_qa_alignment,
+    clean,
+    combine_candidates,
+    make_eval_candidates,
+    merge_eval,
+)
 from tests.conftest import todo
 
 NAV = (
@@ -129,11 +136,32 @@ def test_clean_pipeline_end_to_end():
     assert not out["content"].iloc[0].startswith("Skip to main content")
 
 
-@todo("A", "build_corpus.filter_core / filter_candidates")
 def test_filters():
     df = clean.add_normalized_url(raw_df())
     assert set(build_corpus.filter_core(df)["id"]) == {"1", "2", "3"}
     assert set(build_corpus.filter_candidates(df)["id"]) == {"1", "2", "4"}
+
+
+def test_filters_policy_manual_and_spanish():
+    df = clean.add_normalized_url(pd.DataFrame([
+        dict(id="pm7", url="https://www.uscis.gov/policy-manual/volume-7-part-a-chapter-1", title="Ch 1", content="x"),
+        dict(id="pm10", url="https://www.uscis.gov/policy-manual/volume-10", title="Vol 10", content="x"),
+        dict(id="pm1", url="https://www.uscis.gov/policy-manual/volume-1-part-a", title="Vol 1", content="x"),
+        dict(id="es", url="https://www.uscis.gov/es/green-card", title="Tarjeta", content="Formulario I-485"),
+    ]))
+    assert set(build_corpus.filter_core(df)["id"]) == {"pm7", "pm10"}
+    assert build_corpus.filter_candidates(df).empty
+
+
+def test_exclude_blank_form_pdfs():
+    base = "https://www.uscis.gov/sites/default/files/document/forms/"
+    blank = ["i-485.pdf", "i-765.pdf", "i-485supa.pdf", "i-485supj.pdf", "i-765v.pdf", "i-765ws.pdf"]
+    instr = ["i-485instr.pdf", "i-765instr.pdf", "i-765vinstr.pdf", "i-485supainstr.pdf", "i-485supjinstr.pdf"]
+    names = blank + instr
+    df = clean.add_normalized_url(pd.DataFrame(
+        [dict(id=n, url=base + n, title="PDF Document", content="Form I-485 text") for n in names]))
+    kept = build_corpus.exclude_docs(build_corpus.filter_core(df))
+    assert set(kept["id"]) == set(instr)
 
 
 def test_to_chunk_records_contract():
@@ -151,7 +179,6 @@ def test_qa_relevance_pattern():
     assert not check_qa_alignment.is_relevant("How do I renew my passport?")
 
 
-@todo("A", "check_qa_alignment.alignment_report")
 def test_alignment_report():
     qa = [{"question": "What is I-485?", "answer": "...", "url": "https://www.uscis.gov/i-485/"},
           {"question": "Passport renewal?", "answer": "...", "url": "https://travel.state.gov/x"}]
@@ -211,6 +238,46 @@ def test_merge_rejects_duplicates_and_unknown_urls(tmp_path, sample_eval):
         merge_eval.merge_parts([tmp_path / "eval_part_A.jsonl"], known_doc_ids=set())
 
 
+def test_time_sensitive_modes():
+    row = {"question": "What is the I-485 filing fee?", "answer": "$1,440", "time_sensitive": False}
+    assert check_qa_alignment.is_time_sensitive(row, "content")
+    assert not check_qa_alignment.is_time_sensitive(row, "flag")
+    rule = {"question": "When can I file Form I-485?", "answer": "When a visa is available.",
+            "time_sensitive": True}
+    assert not check_qa_alignment.is_time_sensitive(rule, "content")
+    assert check_qa_alignment.is_time_sensitive(rule, "flag")
+
+
+def test_classify_q_type():
+    cls = check_qa_alignment.classify_q_type
+    assert cls("Can I file Form I-765 with my I-485?", "") == "cross_form"
+    assert cls("What is Form I-485 used for?", "") == "exact"
+    assert cls("How do I become a permanent resident through marriage?", "unrelated text") == "paraphrase"
+
+
+def test_select_candidates_evidence_and_page_cap(tmp_path):
+    page = "https://www.uscis.gov/i-485"
+    chunks = [
+        dict(chunk_id="c1", doc_id=page, title="t", url=page, section="", text="Form I-485 asks about eligibility"),
+        dict(chunk_id="c2", doc_id=page, title="t", url=page, section="",
+             text="You may file Form I-485 when an immigrant visa is immediately available to you"),
+    ]
+    qa = [dict(qa_id=f"q{i}", question=f"When can I file Form I-485 case {i}?",
+               answer="You may file when an immigrant visa is immediately available.",
+               url=page + "/", time_sensitive=True, review_status="draft", split="train")
+          for i in range(5)]
+    qa.append(dict(qa_id="fee", question="What is the I-485 fee?", answer="$1,440", url=page))
+    rows, counts = check_qa_alignment.select_candidates(qa, chunks, "A", n=10, per_page=3)
+    assert counts["relevant_url_matched"] == 6 and counts["after_time_filter_content"] == 5
+    assert len(rows) == 3 and [r["qid"] for r in rows] == ["A-001", "A-002", "A-003"]
+    assert rows[0]["source_chunk_id"].split("|")[0] == "c2"
+    assert rows[0]["source"] == "nshportun/usa-immigration-law-qa:q0"
+
+    check_qa_alignment.write_candidates_csv(rows, tmp_path / "c.csv")
+    for row in csv.DictReader(open(tmp_path / "c.csv", encoding="utf-8")):
+        assert row["keep"] == ""
+    items = merge_eval.csv_to_items(tmp_path / "c.csv")
+    assert items == []  # nothing kept until reviewed
 def test_sample_chunks_stratified_by_page(sample_chunks):
     # the sample has 5 chunks on 4 pages: the first 4 draws must be 4 different pages
     picked = make_eval_candidates.sample_chunks(sample_chunks, 4, seed=42)
@@ -243,3 +310,46 @@ def test_candidates_csv_roundtrip_through_convert(tmp_path, sample_chunks, mock_
     items = merge_eval.csv_to_items(tmp_path / "c.csv")
     assert [i["qid"] for i in items] == ["C-001", "C-002"]
     assert merge_eval.validate_items(items, {c["doc_id"] for c in sample_chunks}) == []
+
+
+def test_combine_candidates_sources_dedup_flags_and_convert(tmp_path, sample_chunks):
+    c0, c1 = sample_chunks[0], sample_chunks[1]
+    base = dict(answerable="True", reference_answer="x", keep="", notes="")
+    external = [dict(base, qid="A-001", question="What is Form I-485 used for?", q_type="exact",
+                     gold_urls=c0["url"], source_chunk_id=c0["chunk_id"],
+                     source="nshportun/usa-immigration-law-qa:qa-1", notes="evidence=1.0")]
+    llm_rows = [
+        # near-duplicate of the external question -> dropped
+        dict(base, qid="A-001", question="What is Form I-485 used for ?", q_type="exact",
+             gold_urls=c0["url"], source_chunk_id=c0["chunk_id"]),
+        # kept; yes/no -> flagged; qid collides with external and must be renumbered
+        dict(base, qid="A-002", question="Can I work while my green card case is pending?",
+             q_type="paraphrase", gold_urls=c1["url"], source_chunk_id=c1["chunk_id"]),
+    ]
+    oos_path = tmp_path / "oos.tsv"
+    oos_path.write_text("# comment\n\nHow do I renew my U.S. passport?\tcorpus: 0 hits\n",
+                        encoding="utf-8")
+    rows, dropped = combine_candidates.combine(
+        external, llm_rows, combine_candidates.read_oos(oos_path),
+        {c["chunk_id"]: c["text"] for c in sample_chunks}, name="A")
+
+    assert [r["qid"] for r in rows] == ["A-001", "A-002", "A-003"]
+    assert [r["source"] for r in rows] == ["external:qa-1", "llm", "manual"]
+    assert len(dropped) == 1 and all(r["keep"] == "" for r in rows)
+    assert rows[0]["notes"] == "evidence=1.0"  # external notes untouched
+    assert "CHECK:" in rows[1]["notes"] and "yes/no question" in rows[1]["notes"]
+    oos = rows[2]
+    assert (oos["q_type"], oos["answerable"], oos["gold_urls"], oos["source_chunk_id"]) == (
+        "out_of_scope", "no", "", "")
+
+    path = tmp_path / "combined.csv"
+    check_qa_alignment.write_candidates_csv([dict(r, keep="y") for r in rows], path)
+    with open(path, encoding="utf-8") as f:
+        header = next(csv.reader(f))
+    assert header == make_eval_candidates.CSV_COLUMNS + ["source"]
+    items = merge_eval.csv_to_items(path)
+    assert merge_eval.validate_items(items, {c["doc_id"] for c in sample_chunks}) == []
+    assert [i["answerable"] for i in items] == [True, True, False]
+
+    md = combine_candidates.review_markdown(rows, dropped, {c["chunk_id"]: c for c in sample_chunks})
+    assert "Dropped LLM near-duplicates" in md and c0["text"][:50] in md

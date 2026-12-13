@@ -7,7 +7,7 @@
 
 ## 分工
 
-### [A] 数据处理 + 关键词基线 + 演示界面
+### [A] 数据处理 + 演示界面（关键词基线 BM25 已移交 B）
 - `src/data/clean.py`：URL 规范化，按 (URL, chunk_num) 去重并保留最新的一条，按文本哈希去重，删除导航栏样板文字，删除过短的块。
 - `src/data/build_corpus.py`：
   - 核心集合：URL 或标题包含 i-485、i-765、adjustment-of-status、employment-authorization、green-card 的页面，加上政策手册里调整身份和工作许可相关的章节。
@@ -16,12 +16,13 @@
   - 打印统计信息：原始行数、去重后行数、过滤后的页面数和块数、document_type 分布、前 30 个 URL 路径、10 个随机标题。
   - 保存 `metadata.json`，记录快照日期范围。
 - `src/data/check_qa_alignment.py`
-- `src/retrieval/bm25.py`
+- ~~`src/retrieval/bm25.py`~~ 已移交 B
 - `src/data/merge_eval.py`：已有可用版本，负责维护和最终合并。
 - `app/streamlit_app.py`：问题输入框、检索方法下拉框、答案、来源链接、拒答提示、免责声明。
 - 报告：引言、数据与预处理、系统概览。
 
-### [B] 稠密 / 混合检索 + 检索实验
+### [B] BM25 + 稠密 / 混合检索 + 检索实验
+- `src/retrieval/bm25.py`（从 A 移交）：BM25 关键词基线。
 - `src/retrieval/dense.py`：sentence-transformers + FAISS。模型名作为参数，默认 `BAAI/bge-small-en-v1.5`。embedding 和索引缓存到磁盘。
 - `src/retrieval/hybrid.py`：RRF（k=60）已实现，需要调参并验证。
 - `src/retrieval/rerank.py`：`cross-encoder/ms-marco-MiniLM-L-6-v2`，对 top-20 重排。
@@ -68,8 +69,8 @@
 阶段 1  三人并行，用假数据开发，互不等待
    │    A: 清洗 → 构建语料 → 交出 chunks.jsonl ──────┐ ②
    │    C: 测通 llm.py → 出题脚本 ───────────────────┤ ①
-   │    B: dense、eval_retrieval、rerank（全部可先用假数据）
-   │    A: BM25、Streamlit 界面（可先用假数据）
+   │    B: bm25、dense、eval_retrieval、rerank（全部可先用假数据）
+   │    A: Streamlit 界面（可先用假数据）
    │    C: generate.py、verify.py 的代码（可先用假数据）
    │                                              ▼
 阶段 2  ① + ② 都完成 → 全员出题、审核 → A 合并评估集 ③
@@ -105,7 +106,7 @@ A 交出 chunks.jsonl、C 交出出题脚本 → 全员出题 → 合并评估�
 | A1 | `clean.py`：URL 规范化、两步去重、删导航栏、删短块 | 无 |
 | A2 | `build_corpus.py`：过滤、统计；和组员商量后确定纳入范围 | A1 |
 | A3 | **交出 chunks.jsonl（交接点 ②）** | A2 |
-| A4 | `bm25.py` | 无（假数据即可） |
+| A4 | ~~`bm25.py`~~ 已移交 B | — |
 | A5 | `check_qa_alignment.py`，在群里汇报结论 | A3 |
 | A6 | 出题、审核自己那一份评估题 | ① ② |
 | A7 | **合并评估集（交接点 ③）** | 三人的评估题都提交 |
@@ -118,12 +119,12 @@ A 交出 chunks.jsonl、C 交出出题脚本 → 全员出题 → 合并评估�
 | 步骤 | 任务 | 前置 |
 |---|---|---|
 | B1 | `dense.py`（含磁盘缓存） | 无 |
-| B2 | 确认 hybrid（RRF）可用 | B1；跑真实的 BM25+dense 要等 A4 |
+| B2 | 确认 hybrid（RRF）可用 | B1；跑真实的 BM25+dense 要等 B 的 bm25.py |
 | B3 | `eval_retrieval.py`（评估、汇总、画图） | 无（假数据即可） |
 | B4 | `rerank.py` | 无 |
 | B5 | 用真实 chunks 重建 dense 索引；bge-base 的索引也可以提前建 | ② |
 | B6 | 出题、审核自己那一份评估题 | ① ② |
-| B7 | **正式检索实验**：bm25 / dense / hybrid / hybrid_rerank，交出 runs 文件（交接点 ④） | ③、A4、B1–B5 |
+| B7 | **正式检索实验**：bm25 / dense / hybrid / hybrid_rerank，交出 runs 文件（交接点 ④） | ③、bm25.py（B）、B1–B5 |
 | B8 | 嵌入模型对比（bge-small vs bge-base） | B7 |
 | B9 | 按 q_type 分析、出图、错误案例 | B7、B8 |
 | B10 | 报告：检索方法与结果，以及对应的幻灯片 | B9 |
@@ -172,9 +173,7 @@ A 交出 chunks.jsonl、C 交出出题脚本 → 全员出题 → 合并评估�
    填进 POLICY_MANUAL_PATTERNS。然后分别报告 core / candidate / union 的页面数和块数，不要自动替我选范围。
    ```
 3. ```
-   实现 src/retrieval/bm25.py：tokenize 要把 "I-485"、"I485"、"i 485" 都统一成 "i-485"，去掉英文停用词，不做词干化。
-   BM25Retriever 对 title + section + text 建索引，search 遵守 CLAUDE.md 里的接口。
-   然后实现 src/data/check_qa_alignment.py：先打印 nshportun/usa-immigration-law-qa 的字段和 3 条样例，
+   实现 src/data/check_qa_alignment.py：先打印 nshportun/usa-immigration-law-qa 的字段和 3 条样例，
    再统计相关题数和 URL 匹配数。删除对应的 @todo 并让 pytest 通过。
    ```
 4. ```
@@ -204,6 +203,11 @@ A 交出 chunks.jsonl、C 交出出题脚本 → 全员出题 → 合并评估�
    所有结果写到 results/，文件名带 --tag。删除对应的 @todo 并让 pytest 通过。
    ```
 4. ```
+   实现 src/retrieval/bm25.py（原 A4，已从 A 移交 B）：tokenize 要把 "I-485"、"I485"、"i 485" 都统一成 "i-485"，
+   去掉英文停用词，不做词干化。BM25Retriever 对 title + section + text 建索引，search 遵守 CLAUDE.md 里的接口。
+   删除 test_bm25_on_sample 和 test_tokenize_keeps_form_numbers 的 @todo 并让 pytest 通过。
+   ```
+5. ```
    用真实的 chunks.jsonl 和 eval_set.jsonl 跑 eval_retrieval：先跑 bm25、dense、hybrid、hybrid_rerank（tag=main），
    再用 --model BAAI/bge-base-en-v1.5 跑 dense 和 hybrid（tag=bge_base）。生成一个对比两种嵌入模型的表格，
    按 q_type 找出 hybrid 比 bm25 和 dense 都差的题，列出 qid 和检索结果，帮我写错误分析。

@@ -3,7 +3,7 @@
 [TASKS.md](TASKS.md) 说明每个人做什么，本文说明具体怎么做，以及做到什么程度算完成。
 数据格式和接口以 [CLAUDE.md](CLAUDE.md) 为准，本文和它冲突时以 CLAUDE.md 为准。
 
-- 目录：[0. 全员准备](#0-全员准备) · [1. git 协作流程](#1-git-协作流程) · [2. 成员 A](#2-成员-a数据处理--bm25--演示界面) · [3. 成员 B](#3-成员-b稠密混合检索--检索实验) · [4. 成员 C](#4-成员-c生成--验证--回答实验) · [5. 评估集标注（全员）](#5-评估集标注全员) · [6. 报告与幻灯片（全员）](#6-报告与幻灯片全员) · [7. 常见问题](#7-常见问题)
+- 目录：[0. 全员准备](#0-全员准备) · [1. git 协作流程](#1-git-协作流程) · [2. 成员 A](#2-成员-a数据处理--演示界面) · [3. 成员 B](#3-成员-bbm25--稠密混合检索--检索实验) · [4. 成员 C](#4-成员-c生成--验证--回答实验) · [5. 评估集标注（全员）](#5-评估集标注全员) · [6. 报告与幻灯片（全员）](#6-报告与幻灯片全员) · [7. 常见问题](#7-常见问题)
 - 不按天划分。任务顺序和依赖关系见 [TASKS.md](TASKS.md) 的「先后顺序与依赖」。本文的步骤编号（A1、B1、C1……）和那里一一对应，每个标题都注明了前置条件；前置都完成了就可以开始。
 
 ---
@@ -111,7 +111,7 @@ git push
 
 ---
 
-## 2. 成员 A：数据处理 + BM25 + 演示界面
+## 2. 成员 A：数据处理 + 演示界面
 
 你是整条流程的上游。**A1 → A3 要最先做**，尽早交出 `chunks.jsonl`（交接点 ②）。在这之前，另外两人没法切换到真实数据，也没法出题。
 
@@ -168,11 +168,8 @@ print(df[df.chunk_num == 1].content.head(20).str[:400].tolist())  # 看导航栏
 
 > 交付之后，原则上**不要再改 chunks.jsonl**。如果非改不可，要通知全组：B 需要重建索引，评估集的 gold_urls 也可能需要更新。
 
-### A4：BM25 `src/retrieval/bm25.py`（前置：无，可以先用假数据）
-- `tokenize`：先转小写，用正则把 `i485`、`i 485`、`i-485` 统一成 `i-485`（I-765 同理），然后用 `TOKEN_RE.findall`，再去掉停用词。停用词表可以写一个小的英文列表。
-- `__init__`：对 `title + section + text` 分词，构建 `BM25Okapi(corpus, k1=k1, b=b)`。
-- `search`：调用 `self._bm25.get_scores(tokenize(query))`，用 `numpy.argsort` 取 top-k，返回 `[(chunk_id, float(score))]`。
-- **完成标准**：删掉 `test_bm25_on_sample` 和 `test_tokenize_keeps_form_numbers` 的 `@todo`，`pytest` 通过；`python -m src.retrieval.bm25 --query "work permit" --chunks data/processed/chunks.jsonl` 返回的结果看起来合理。
+### A4：~~BM25 `src/retrieval/bm25.py`~~ 已移交 B
+见第 3 节「bm25.py（原 A4）」。
 
 ### A5：Q&A 对齐检查 `check_qa_alignment.py`（前置：A3）
 - 先打印数据集的字段和 3 条样例，再实现 `load_qa` 和 `alignment_report`。来源 URL 要先经过 `normalize_url` 再比对。
@@ -212,9 +209,15 @@ python -m src.data.merge_eval merge --chunks data/processed/chunks.jsonl
 
 ---
 
-## 3. 成员 B：稠密/混合检索 + 检索实验
+## 3. 成员 B：BM25 + 稠密/混合检索 + 检索实验
 
 B1–B4 都可以先用 `data/sample/` 开发，不用等别人；拿到真实数据（交接点 ②）后再切换。
+
+### bm25.py（原 A4，已从 A 移交 B）：`src/retrieval/bm25.py`（前置：无，可以先用假数据）
+- `tokenize`：先转小写，用正则把 `i485`、`i 485`、`i-485` 统一成 `i-485`（I-765 同理），然后用 `TOKEN_RE.findall`，再去掉停用词。停用词表可以写一个小的英文列表。
+- `__init__`：对 `title + section + text` 分词，构建 `BM25Okapi(corpus, k1=k1, b=b)`。
+- `search`：调用 `self._bm25.get_scores(tokenize(query))`，用 `numpy.argsort` 取 top-k，返回 `[(chunk_id, float(score))]`。
+- **完成标准**：删掉 `test_bm25_on_sample` 和 `test_tokenize_keeps_form_numbers` 的 `@todo`，`pytest` 通过；`python -m src.retrieval.bm25 --query "work permit" --chunks data/processed/chunks.jsonl` 返回的结果看起来合理。
 
 ### B1：`src/retrieval/dense.py`（前置：无）
 1. `build()`：
@@ -229,7 +232,7 @@ B1–B4 都可以先用 `data/sample/` 开发，不用等别人；拿到真实�
 - **完成标准**：删掉 `test_dense_on_sample` 的 `@todo`，`pytest -m slow` 通过；第二次运行不再重新编码，速度明显变快。
 
 ### B2：确认 hybrid 可用（前置：B1）
-- `rrf_fuse` 和 `HybridRetriever` 已经实现。在样本数据上运行 `build_retriever("hybrid", chunks)`，确认结果合理即可。等 A 的 BM25 完成后才能跑完整的 hybrid，在那之前可以用 `FakeRetriever` 测试。
+- `rrf_fuse` 和 `HybridRetriever` 已经实现。在样本数据上运行 `build_retriever("hybrid", chunks)`，确认结果合理即可。等 B 的 bm25.py 完成后才能跑完整的 hybrid，在那之前可以用 `FakeRetriever` 测试。
 
 ### B3：`src/eval/eval_retrieval.py`（前置：无）
 1. `evaluate_retriever`：
@@ -260,7 +263,7 @@ B1–B4 都可以先用 `data/sample/` 开发，不用等别人；拿到真实�
 ### B6：出题、审核自己的评估题（前置：① ②）
 见[第 5 节](#5-评估集标注全员)。
 
-### B7：正式检索实验 —— 交接点 ④（前置：③、A4、B1–B5）
+### B7：正式检索实验 —— 交接点 ④（前置：③、bm25.py（B）、B1–B5）
 ```bash
 python -m src.eval.eval_retrieval --methods bm25 dense hybrid hybrid_rerank --tag main
 ```
