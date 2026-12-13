@@ -122,7 +122,9 @@ search(query: str, k: int) -> list[tuple[str, float]]   # (chunk_id, score), bes
 - When the context has no answer, the model replies with the marker `INSUFFICIENT_EVIDENCE`.
 
 **Verification output** (`src/rag/verify.py: verify_answer`) adds:
-`abstained, abstain_reason, sentences[{text, citations, entail, supported}], verified_answer`.
+`abstained, abstain_reason, sentences[{text, citations, entail, supported}], verified_answer, verified_citations`.
+- `abstain_reason` is one of `model_insufficient`, `low_score`, `no_supported_sentences`, or `null`.
+- When abstaining, `verified_answer` is `verify.ABSTAIN_MESSAGE`.
 
 **Metric rules:**
 - A retrieved chunk is a hit if its `url` ∈ `gold_urls` (page-level relevance).

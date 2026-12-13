@@ -166,7 +166,6 @@ def test_sample_chunks_is_deterministic_and_disjoint(sample_chunks):
     assert not {c["chunk_id"] for c in a} & {c["chunk_id"] for c in b}
 
 
-@todo("C", "make_eval_candidates.build_prompt / parse_response")
 def test_draft_questions_with_mock_llm(sample_chunks, mock_llm):
     mock_llm.default = (
         '```json\n[{"q_type": "exact", "question": "What is Form I-485?", "reference_answer": "x"},'
@@ -210,3 +209,37 @@ def test_merge_rejects_duplicates_and_unknown_urls(tmp_path, sample_eval):
         merge_eval.merge_parts([tmp_path / "eval_part_A.jsonl", tmp_path / "eval_part_B.jsonl"])
     with pytest.raises(ValueError, match="not in corpus"):
         merge_eval.merge_parts([tmp_path / "eval_part_A.jsonl"], known_doc_ids=set())
+
+
+def test_sample_chunks_stratified_by_page(sample_chunks):
+    # the sample has 5 chunks on 4 pages: the first 4 draws must be 4 different pages
+    picked = make_eval_candidates.sample_chunks(sample_chunks, 4, seed=42)
+    assert len({c["doc_id"] for c in picked}) == 4
+
+
+def test_candidate_prompt_mentions_chunk_and_rules(sample_chunks):
+    prompt = make_eval_candidates.build_prompt(sample_chunks[1])
+    assert sample_chunks[1]["text"] in prompt
+    assert "paraphrase" in prompt and "fees" in prompt and "JSON" in prompt
+
+
+def test_parse_response_robust(sample_chunks):
+    chunk = sample_chunks[0]
+    assert make_eval_candidates.parse_response("sorry, I cannot help", chunk) == []
+    assert make_eval_candidates.parse_response("[not json", chunk) == []
+    raw = ('Here you go:\n[{"q_type": "exact", "question": "Q1?", "reference_answer": "A1"},'
+           ' {"q_type": "bogus", "question": "Q2?"}, {"q_type": "paraphrase", "question": ""}]\nThanks!')
+    rows = make_eval_candidates.parse_response(raw, chunk)
+    assert len(rows) == 1
+    assert rows[0]["source_chunk_id"] == chunk["chunk_id"] and rows[0]["answerable"] is True
+
+
+def test_candidates_csv_roundtrip_through_convert(tmp_path, sample_chunks, mock_llm):
+    mock_llm.default = '[{"q_type": "exact", "question": "What is Form I-485 for?", "reference_answer": "x"}]'
+    rows = make_eval_candidates.draft_questions(sample_chunks[:2], name="C")
+    for r in rows:
+        r["keep"] = "y"
+    make_eval_candidates.write_csv(rows, tmp_path / "c.csv")
+    items = merge_eval.csv_to_items(tmp_path / "c.csv")
+    assert [i["qid"] for i in items] == ["C-001", "C-002"]
+    assert merge_eval.validate_items(items, {c["doc_id"] for c in sample_chunks}) == []
