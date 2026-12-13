@@ -1,4 +1,4 @@
-"""BM25 keyword baseline (rank-bm25).  Owner: [A]
+"""BM25 keyword baseline (rank-bm25).  Owner: [B]
 
 Usage (quick manual check):
     python -m src.retrieval.bm25 --chunks data/sample/chunks.jsonl --query "work permit" --k 5
@@ -18,7 +18,7 @@ TOKEN_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 def tokenize(text: str) -> list[str]:
     """Lowercase tokenizer that keeps form numbers like ``i-485`` as one token.
 
-    TODO [A]: decide on stopword removal / stemming; also map "i485" -> "i-485".
+    TODO [B]: decide on stopword removal / stemming; also map "i485" -> "i-485".
     """
     raise NotImplementedError
 
@@ -31,11 +31,11 @@ class BM25Retriever:
     def __init__(self, chunks: list[dict], k1: float = 1.5, b: float = 0.75):
         self.chunk_ids = [c["chunk_id"] for c in chunks]
         self.k1, self.b = k1, b
-        # TODO [A]: tokenize documents and build rank_bm25.BM25Okapi(corpus, k1=k1, b=b)
+        # TODO [B]: tokenize documents and build rank_bm25.BM25Okapi(corpus, k1=k1, b=b)
         self._bm25 = None
 
     def search(self, query: str, k: int) -> list[Hit]:
-        """Return top-k (chunk_id, bm25_score), highest first. TODO [A]"""
+        """Return top-k (chunk_id, bm25_score), highest first. TODO [B]"""
         raise NotImplementedError
 
 

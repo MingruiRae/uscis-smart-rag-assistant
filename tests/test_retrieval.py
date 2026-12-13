@@ -38,7 +38,7 @@ def _check_contract(hits, k, chunk_ids):
     assert scores == sorted(scores, reverse=True)
 
 
-@todo("A", "bm25.tokenize / BM25Retriever")
+@todo("B", "bm25.tokenize / BM25Retriever")
 def test_bm25_on_sample(sample_chunks):
     r = BM25Retriever(sample_chunks)
     hits = r.search("Form I-765 employment authorization document", 3)
@@ -46,7 +46,7 @@ def test_bm25_on_sample(sample_chunks):
     assert hits[0][0] == "sample-002"
 
 
-@todo("A", "bm25.tokenize")
+@todo("B", "bm25.tokenize")
 def test_tokenize_keeps_form_numbers():
     from src.retrieval.bm25 import tokenize
 
