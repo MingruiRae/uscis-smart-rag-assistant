@@ -33,20 +33,17 @@ def test_evaluate_retriever_on_sample(sample_eval, sample_lookup, fake_retriever
     assert all(row["latency_ms"] >= 0 for row in rows)
 
 
-@todo("C", "eval_answers.citation_accuracy")
 def test_citation_accuracy(sample_lookup):
     acc = eval_answers.citation_accuracy(["sample-002", "sample-001"], sample_lookup, G)
     assert acc == 0.5
     assert eval_answers.citation_accuracy([], sample_lookup, G) is None
 
 
-@todo("C", "eval_answers.faithfulness")
 def test_faithfulness():
     assert eval_answers.faithfulness([{"supported": True}, {"supported": False}]) == 0.5
     assert eval_answers.faithfulness([]) is None
 
 
-@todo("C", "eval_answers.abstention_rates")
 def test_abstention_rates():
     rows = [
         {"q_type": "out_of_scope", "answerable": False, "abstained": True},
@@ -60,3 +57,52 @@ def test_abstention_rates():
 
 def test_streamlit_app_compiles():
     py_compile.compile(str(Path(__file__).resolve().parents[1] / "app/streamlit_app.py"), doraise=True)
+
+
+def test_parse_judge():
+    assert eval_answers.parse_judge('{"score": 5, "reason": "ok"}') == 1.0
+    assert eval_answers.parse_judge('```json\n{"score": 1}\n```') == 0.0
+    assert eval_answers.parse_judge("no idea") is None
+
+
+def _word_nli(premises, hypothesis):
+    word = hypothesis.split()[0].lower()
+    return [1.0 if word in p.lower() else 0.0 for p in premises]
+
+
+def test_evaluate_item_both_conditions(sample_eval, sample_lookup, mock_llm, fake_retriever_cls):
+    item = next(i for i in sample_eval if i["qid"] == "sample-q1")  # gold: /i-765
+    retriever = fake_retriever_cls([("sample-002", 0.9), ("sample-001", 0.4)])
+    mock_llm.responses = [
+        "Employment authorization is requested with Form I-765 [sample-002]. Bananas grow on trees [sample-001].",
+        '{"score": 4}', '{"score": 5}',  # judge: no_verify, then verify
+    ]
+    rows = eval_answers.evaluate_item(item, retriever, sample_lookup, threshold=0.5, k=2,
+                                      use_judge=True, nli_fn=_word_nli)
+    by = {r["condition"]: r for r in rows}
+    assert by["no_verify"]["faithfulness_nli"] == 0.5
+    assert by["no_verify"]["citation_accuracy"] == 0.5
+    assert by["verify"]["citations"] == ["sample-002"]
+    assert by["verify"]["citation_accuracy"] == 1.0
+    assert by["no_verify"]["faithfulness_judge"] == 0.75 and by["verify"]["faithfulness_judge"] == 1.0
+    assert len(mock_llm.prompts) == 3
+
+
+def test_evaluate_item_low_score_abstains_only_with_verify(sample_eval, sample_lookup, mock_llm, fake_retriever_cls):
+    item = next(i for i in sample_eval if i["q_type"] == "out_of_scope")
+    retriever = fake_retriever_cls([("sample-001", 0.1)])
+    mock_llm.default = "Use Form I-485 [sample-001]."
+    rows = eval_answers.evaluate_item(item, retriever, sample_lookup, threshold=0.5, k=1,
+                                      use_judge=False, nli_fn=_word_nli)
+    by = {r["condition"]: r for r in rows}
+    assert by["no_verify"]["abstained"] is False
+    assert by["verify"]["abstained"] is True and by["verify"]["abstain_reason"] == "low_score"
+    metrics = {(m["condition"], m["q_type"]): m for m in eval_answers.aggregate(rows)}
+    assert metrics[("verify", "ALL")]["abstain_out_of_scope"] == 1.0
+    assert metrics[("no_verify", "ALL")]["abstain_out_of_scope"] == 0.0
+
+
+def test_select_split(sample_eval):
+    dev = eval_answers.select_split(sample_eval, "dev")
+    test = eval_answers.select_split(sample_eval, "test")
+    assert len(dev) + len(test) == len(sample_eval)

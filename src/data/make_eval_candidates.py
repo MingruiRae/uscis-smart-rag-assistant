@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import random
+import re
 from pathlib import Path
 
 from src.common.io import DEFAULT_CHUNKS, ROOT, load_chunks
@@ -48,29 +50,107 @@ def sample_chunks(chunks: list[dict], n: int, seed: int, offset: int = 0) -> lis
 
     ``offset`` lets the three members draw disjoint samples from the same seeded
     permutation (e.g. A: offset 0, B: offset n, C: offset 2n).
-    TODO [C]: optionally stratify by doc_id so one long page does not dominate.
+
+    Stratified by page: the seeded order lists one chunk from every page before
+    a second chunk from any page, so a long page cannot dominate the sample.
     """
     rng = random.Random(seed)
     order = list(range(len(chunks)))
     rng.shuffle(order)
+    seen: dict[str, int] = {}
+    depth = []
+    for i in order:
+        doc = chunks[i]["doc_id"]
+        depth.append(seen.get(doc, 0))
+        seen[doc] = seen.get(doc, 0) + 1
+    # stable sort keeps the shuffled order within each depth level
+    order = [i for _, i in sorted(zip(depth, order), key=lambda x: x[0])]
     return [chunks[i] for i in order[offset : offset + n]]
 
 
-def build_prompt(chunk: dict, q_types: tuple[str, ...] = DRAFT_Q_TYPES) -> str:
-    """Prompt asking for one question per q_type + a short reference answer, as JSON.
+Q_TYPE_RULES = {
+    "exact": (
+        "uses the form number (e.g. 'Form I-485') or the page's own wording; "
+        "a reader could find the answer by keyword search"
+    ),
+    "paraphrase": (
+        "asks for the same kind of information the way an applicant would, WITHOUT any "
+        "form number and WITHOUT copying phrases from the passage "
+        "(e.g. 'Can I work while my green card case is pending?')"
+    ),
+    "cross_form": (
+        "needs information about BOTH the green card / adjustment application (I-485) and "
+        "the work permit / employment authorization application (I-765); only write one if "
+        "the passage itself covers both"
+    ),
+}
 
-    TODO [C]
-    """
-    raise NotImplementedError
+
+def build_prompt(chunk: dict, q_types: tuple[str, ...] = DRAFT_Q_TYPES) -> str:
+    """Prompt asking for one question per q_type + a short reference answer, as JSON."""
+    rules = "\n".join(f'- "{t}": {Q_TYPE_RULES[t]}' for t in q_types)
+    return f"""You are helping build an evaluation set for a question-answering system about \
+USCIS forms I-485 and I-765. Write test questions that are answered by the passage below.
+
+Passage title: {chunk.get("title", "")}
+Passage URL: {chunk.get("url", "")}
+Passage:
+\"\"\"
+{chunk["text"]}
+\"\"\"
+
+Write at most one question for each of these types:
+{rules}
+
+Rules:
+- The passage alone must fully answer the question.
+- Do NOT ask about fees, dollar amounts, processing times, deadlines, dates, or anything \
+that changes over time.
+- Do NOT ask yes/no questions whose answer is stated in the question itself.
+- Do NOT copy a sentence from the passage into the question.
+- Skip a type if the passage does not support a good question of that type.
+- "reference_answer": 1-2 sentences, based only on the passage.
+
+Return ONLY a JSON array, no other text, in this format:
+[{{"q_type": "exact", "question": "...", "reference_answer": "..."}}]"""
+
+
+_JSON_ARRAY_RE = re.compile(r"\[.*\]", re.DOTALL)
 
 
 def parse_response(raw: str, chunk: dict) -> list[dict]:
     """Parse the LLM JSON output into CSV rows (gold_urls = [chunk["url"]], answerable=True).
 
-    Must tolerate code fences / trailing text around the JSON.
-    TODO [C]
+    Tolerates code fences / text around the JSON. Items with an unknown q_type or
+    an empty question are dropped. Returns [] (with a warning) if nothing parses.
     """
-    raise NotImplementedError
+    match = _JSON_ARRAY_RE.search(raw or "")
+    try:
+        items = json.loads(match.group(0)) if match else None
+    except json.JSONDecodeError:
+        items = None
+    if not isinstance(items, list):
+        print(f"[candidates] WARNING: could not parse LLM output for chunk {chunk['chunk_id']}")
+        return []
+    rows = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        q_type = str(item.get("q_type", "")).strip()
+        question = str(item.get("question", "")).strip()
+        if q_type not in DRAFT_Q_TYPES or not question:
+            continue
+        rows.append(
+            {
+                "question": question,
+                "q_type": q_type,
+                "gold_urls": [chunk["url"]],
+                "answerable": True,
+                "reference_answer": str(item.get("reference_answer", "")).strip(),
+                "source_chunk_id": chunk["chunk_id"],
+            }
+        )
+    return rows
 
 
 def draft_questions(chunks: list[dict], name: str) -> list[dict]:

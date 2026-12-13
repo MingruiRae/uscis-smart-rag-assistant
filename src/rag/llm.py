@@ -31,16 +31,25 @@ from src.rag import cache
 
 load_dotenv()
 
-PROVIDERS: dict[str, dict[str, str]] = {
+# Defaults checked against the providers' model/deprecation pages on 2026-12-12:
+#   gemini-2.5-flash was shut down 2026-12-01; gemini-3.8-flash is stable and free-tier.
+#   Groq retired llama-3.3-70b-versatile for free/dev tiers on 2026-08-16;
+#   openai/gpt-oss-120b is its recommended production replacement (a reasoning model).
+# ``extra_body`` holds provider-specific request fields sent verbatim.
+PROVIDERS: dict[str, dict] = {
     "gemini": {
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
-        "model": "gemini-2.5-flash",
+        "model": "gemini-3.8-flash",
         "key_env": "GEMINI_API_KEY",
+        "extra_body": {},
     },
     "groq": {
         "base_url": "https://api.groq.com/openai/v1",
-        "model": "llama-3.3-70b-versatile",
+        "model": "openai/gpt-oss-120b",
         "key_env": "GROQ_API_KEY",
+        # gpt-oss reasons before answering; keep reasoning short so it does not use up
+        # max_tokens, and drop the separate reasoning field from the response.
+        "extra_body": {"reasoning_effort": "low", "include_reasoning": False},
     },
 }
 
@@ -58,6 +67,7 @@ class _Config:
     api_key: str
     max_retries: int
     min_interval: float
+    extra_body: tuple = ()  # sorted (key, value) pairs, hashable for the frozen dataclass
 
 
 def _config() -> _Config:
@@ -73,6 +83,8 @@ def _config() -> _Config:
         api_key=api_key,
         max_retries=int(os.getenv("LLM_MAX_RETRIES", "6")),
         min_interval=float(os.getenv("LLM_MIN_INTERVAL", "0")),
+        # provider extras only apply to the provider's default model
+        extra_body=() if os.getenv("LLM_MODEL") else tuple(sorted(preset.get("extra_body", {}).items())),
     )
 
 
@@ -132,6 +144,8 @@ def generate(prompt: str, *, temperature: float = 0.0, max_tokens: int = 1024, u
         "max_tokens": max_tokens,
         "prompt": prompt,
     }
+    if cfg.extra_body:
+        request["extra_body"] = dict(cfg.extra_body)
     key = cache.make_key(request)
     if use_cache:
         hit = cache.get(key)
@@ -147,6 +161,7 @@ def generate(prompt: str, *, temperature: float = 0.0, max_tokens: int = 1024, u
                 messages=[{"role": "user", "content": prompt}],
                 temperature=temperature,
                 max_tokens=max_tokens,
+                **({"extra_body": dict(cfg.extra_body)} if cfg.extra_body else {}),
             )
             break
         except Exception as exc:  # noqa: BLE001 - filtered by _is_retryable
