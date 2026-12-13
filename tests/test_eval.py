@@ -23,7 +23,6 @@ def test_reciprocal_rank():
     assert eval_retrieval.reciprocal_rank(["a", G[0], G[0]], G) == 0.5
 
 
-@todo("B", "eval_retrieval.evaluate_retriever")
 def test_evaluate_retriever_on_sample(sample_eval, sample_lookup, fake_retriever_cls):
     r = fake_retriever_cls([("sample-002", 1.0), ("sample-001", 0.5)])
     rows = eval_retrieval.evaluate_retriever(r, sample_eval, sample_lookup, k=5)
