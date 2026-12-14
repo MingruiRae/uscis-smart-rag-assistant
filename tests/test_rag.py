@@ -20,7 +20,10 @@ class FakeClient:
         out = self.outcomes.pop(0)
         if isinstance(out, Exception):
             raise out
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=out))])
+        finish = "stop"
+        if isinstance(out, tuple):
+            out, finish = out
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=out), finish_reason=finish)])
 
 
 def _rate_limit_error():
@@ -261,7 +264,22 @@ def test_groq_sends_reasoning_extras(fake_client, monkeypatch):
     client = fake_client(["answer"])
     assert llm.generate("q") == "answer"
     assert client.calls[0]["extra_body"]["reasoning_effort"] == "low"
-    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("LLM_MODEL", "some-other-model")  # extras only apply to the preset model
     client = fake_client(["answer2"])
     llm.generate("q")
     assert "extra_body" not in client.calls[0]
+
+
+def test_gemini_sends_low_reasoning(fake_client):
+    client = fake_client(["answer"])
+    llm.generate("q")
+    assert client.calls[0]["extra_body"] == {"reasoning_effort": "low"}
+
+
+def test_truncated_reply_not_cached(fake_client):
+    client = fake_client([("[{\"q_type\": \"ex", "length"), "full"])
+    assert llm.generate("q").startswith("[{")
+    assert llm.generate("q") == "full"  # second call hits the API again, not the cache
+    assert len(client.calls) == 2
+    assert llm.generate("q") == "full"  # now cached
+    assert len(client.calls) == 2
