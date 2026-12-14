@@ -1,0 +1,18 @@
+{
+  "args": {
+    "retriever": "hybrid",
+    "chunks": "data/processed/chunks.jsonl",
+    "eval": "data/eval/eval_set.jsonl",
+    "threshold_file": "/Users/haoyunnie/uscis-smart-rag-assistant/results/thresholds.json",
+    "threshold": null,
+    "split": "test",
+    "k": 5,
+    "judge": true,
+    "limit": null,
+    "tag": "main",
+    "out_dir": "/Users/haoyunnie/uscis-smart-rag-assistant/results",
+    "seed": 42
+  },
+  "threshold": 0.031174662487946,
+  "n_questions": 59
+}
