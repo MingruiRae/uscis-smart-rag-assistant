@@ -111,7 +111,7 @@ def main() -> None:
     method = st.sidebar.selectbox("Retriever", METHODS, index=METHODS.index("hybrid"))
     k = st.sidebar.slider("Top-k passages", min_value=1, max_value=10, value=5)
     use_real = st.sidebar.toggle(
-        "Use real backend", value=False,
+        "Use real backend", value=True,
         help="Off: keyword-based fake (no API calls, no keys). On: B's retriever + C's generate/verify; "
              "stages that are not ready fall back to the fake with a notice.")
     st.sidebar.caption(f"Corpus: `{args.chunks}`")
