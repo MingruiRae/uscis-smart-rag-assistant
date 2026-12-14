@@ -41,7 +41,9 @@ PROVIDERS: dict[str, dict] = {
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
         "model": "gemini-3.8-flash",
         "key_env": "GEMINI_API_KEY",
-        "extra_body": {},
+        # Gemini 3.x thinks by default and thinking tokens count against max_tokens,
+        # which truncated JSON outputs at 1024; keep thinking short.
+        "extra_body": {"reasoning_effort": "low"},
     },
     "groq": {
         "base_url": "https://api.groq.com/openai/v1",
@@ -129,12 +131,14 @@ def _throttle(min_interval: float) -> None:
     _last_call = time.monotonic()
 
 
-def generate(prompt: str, *, temperature: float = 0.0, max_tokens: int = 1024, use_cache: bool = True) -> str:
+def generate(prompt: str, *, temperature: float = 0.0, max_tokens: int = 2048, use_cache: bool = True) -> str:
     """Return the model's text completion for ``prompt``.
 
     Results are cached on disk by a hash of (provider, model, temperature,
     max_tokens, prompt); a cache hit makes no API call. Rate-limit (429),
-    connection and 5xx errors are retried with exponential backoff.
+    connection and 5xx errors are retried with exponential backoff. A reply cut
+    off at ``max_tokens`` (finish_reason "length") is returned with a warning but
+    NOT cached, so a re-run can retry it.
     """
     cfg = _config()
     request = {
@@ -171,7 +175,11 @@ def generate(prompt: str, *, temperature: float = 0.0, max_tokens: int = 1024, u
             print(f"[llm] {type(exc).__name__}; retry {attempt + 1}/{cfg.max_retries} in {delay:.1f}s")
             time.sleep(delay)
 
-    text = resp.choices[0].message.content or ""
+    choice = resp.choices[0]
+    text = choice.message.content or ""
+    if getattr(choice, "finish_reason", None) == "length":
+        print(f"[llm] WARNING: reply truncated at max_tokens={max_tokens}; not cached")
+        return text
     if use_cache:
         cache.put(key, request, text)
     return text

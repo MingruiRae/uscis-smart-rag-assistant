@@ -353,3 +353,12 @@ def test_combine_candidates_sources_dedup_flags_and_convert(tmp_path, sample_chu
 
     md = combine_candidates.review_markdown(rows, dropped, {c["chunk_id"]: c for c in sample_chunks})
     assert "Dropped LLM near-duplicates" in md and c0["text"][:50] in md
+
+
+def test_parse_response_normalizes_typographic_chars():
+    from src.data import make_eval_candidates as mec
+
+    raw = '[{"q_type": "exact", "question": "When can I file Form I\u2011765 with the I\u2011485?", "reference_answer": "It\u2019s allowed."}]'
+    rows = mec.parse_response(raw, {"chunk_id": "c1", "url": "https://www.uscis.gov/x"})
+    assert rows[0]["question"] == "When can I file Form I-765 with the I-485?"
+    assert rows[0]["reference_answer"] == "It's allowed."

@@ -44,6 +44,19 @@ CSV_COLUMNS = [
 ]
 DRAFT_Q_TYPES = ("exact", "paraphrase", "cross_form")
 
+# LLMs often emit typographic characters (e.g. "I\u2011485" with a non-breaking hyphen).
+# BM25 tokenizes those differently from the corpus' "I-485", so map them to ASCII.
+_ASCII_MAP = str.maketrans({
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2212": "-",
+    "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"',
+    "\u00a0": " ", "\u202f": " ",
+})
+
+
+def normalize_text(text: str) -> str:
+    """Replace typographic hyphens, quotes and non-breaking spaces with ASCII."""
+    return text.translate(_ASCII_MAP)
+
 
 def sample_chunks(chunks: list[dict], n: int, seed: int, offset: int = 0) -> list[dict]:
     """Deterministically sample ``n`` chunks.
@@ -137,7 +150,7 @@ def parse_response(raw: str, chunk: dict) -> list[dict]:
         if not isinstance(item, dict):
             continue
         q_type = str(item.get("q_type", "")).strip()
-        question = str(item.get("question", "")).strip()
+        question = normalize_text(str(item.get("question", ""))).strip()
         if q_type not in DRAFT_Q_TYPES or not question:
             continue
         rows.append(
@@ -146,7 +159,7 @@ def parse_response(raw: str, chunk: dict) -> list[dict]:
                 "q_type": q_type,
                 "gold_urls": [chunk["url"]],
                 "answerable": True,
-                "reference_answer": str(item.get("reference_answer", "")).strip(),
+                "reference_answer": normalize_text(str(item.get("reference_answer", ""))).strip(),
                 "source_chunk_id": chunk["chunk_id"],
             }
         )
