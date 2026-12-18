@@ -1,0 +1,9 @@
+method,q_type,recall@5,mrr,latency_mean_ms,latency_p95_ms,n,n_answerable
+dense,exact,0.7778,0.6088,25.7742,29.4970,27,27
+dense,paraphrase,0.3704,0.2691,26.4314,28.9671,27,27
+dense,cross_form,0.5000,0.3460,26.2941,29.6579,12,12
+dense,out_of_scope,,,25.1839,29.7512,15,0
+hybrid,exact,0.8519,0.7316,29.6704,35.6627,27,27
+hybrid,paraphrase,0.4815,0.3682,32.0438,44.8145,27,27
+hybrid,cross_form,0.6667,0.5139,28.6939,32.4186,12,12
+hybrid,out_of_scope,,,27.1845,31.4508,15,0
