@@ -1,0 +1,5 @@
+retriever,n_answerable,miss/model_insufficient,miss/low_score,hit/model_insufficient,hit/low_score,hit/no_supported_sentences
+bm25,48,8,2,5,2,2
+dense,48,11,2,1,3,3
+hybrid,48,9,0,1,4,1
+hybrid_rerank,48,5,7,4,9,3
