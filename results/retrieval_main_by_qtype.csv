@@ -1,0 +1,17 @@
+method,q_type,recall@5,mrr,latency_mean_ms,latency_p95_ms,n,n_answerable
+bm25,exact,0.8889,0.6833,2.3389,3.0814,27,27
+bm25,paraphrase,0.4444,0.2680,2.5329,3.3115,27,27
+bm25,cross_form,0.5833,0.4837,2.6609,3.1875,12,12
+bm25,out_of_scope,,,1.6669,2.1603,15,0
+dense,exact,0.7407,0.6374,9.2381,11.2531,27,27
+dense,paraphrase,0.4444,0.3776,9.1742,10.3755,27,27
+dense,cross_form,0.4167,0.3313,10.2793,12.7431,12,12
+dense,out_of_scope,,,11.0316,14.8220,15,0
+hybrid,exact,0.8519,0.7460,13.6654,15.5735,27,27
+hybrid,paraphrase,0.4444,0.3818,14.9356,26.7176,27,27
+hybrid,cross_form,0.5833,0.4319,13.6050,15.9027,12,12
+hybrid,out_of_scope,,,11.3883,14.8205,15,0
+hybrid_rerank,exact,0.9259,0.7926,863.4768,925.6729,27,27
+hybrid_rerank,paraphrase,0.5556,0.3618,869.1280,1020.2271,27,27
+hybrid_rerank,cross_form,0.6667,0.5000,863.6702,975.4281,12,12
+hybrid_rerank,out_of_scope,,,953.8673,1414.7116,15,0
