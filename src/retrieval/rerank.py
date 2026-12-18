@@ -42,7 +42,17 @@ class RerankRetriever:
         if self._model is None:
             from sentence_transformers import CrossEncoder
 
-            self._model = CrossEncoder(self.model_name, device="cpu")
+            model = CrossEncoder(self.model_name, device="cpu")
+            # safetensors is memory-mapped; for ms-marco-MiniLM-L-6-v2 the tensors land at
+            # addresses that are not 4-byte aligned, and on macOS (Accelerate BLAS) every
+            # Linear layer then returns NaN. Copying the parameters into fresh, aligned
+            # memory fixes it.
+            import torch
+
+            with torch.no_grad():
+                for param in model.model.parameters():
+                    param.data = param.data.clone()
+            self._model = model
         return self._model
 
     def score(self, query: str, chunk_ids: list[str]) -> list[float]:
