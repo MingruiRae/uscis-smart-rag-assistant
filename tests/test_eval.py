@@ -105,3 +105,27 @@ def test_select_split(sample_eval):
     dev = eval_answers.select_split(sample_eval, "dev")
     test = eval_answers.select_split(sample_eval, "test")
     assert len(dev) + len(test) == len(sample_eval)
+
+
+def test_analyze_answers_breakdown_and_cases():
+    from src.eval import analyze_answers as an
+
+    url_of = {"c-gold": "https://x/gold", "c-other": "https://x/other"}
+    gold = {"Q1": {"https://x/gold"}, "Q2": {"https://x/gold"}, "O1": set()}
+
+    def row(qid, cond, answerable, abstained, reason=None, hits=("c-other",), cit=None, nli=None):
+        return {"qid": qid, "q_type": "exact" if answerable else "out_of_scope", "condition": cond,
+                "answerable": answerable, "abstained": abstained, "abstain_reason": reason,
+                "question": "q", "answer": "a", "citations": [], "retrieved": [[h, 1.0] for h in hits],
+                "citation_accuracy": cit, "faithfulness_nli": nli, "faithfulness_judge": None}
+
+    rows = [
+        row("Q1", "verify", True, True, "model_insufficient", hits=("c-other",)),       # retrieval miss
+        row("Q2", "verify", True, True, "no_supported_sentences", hits=("c-gold",)),    # over-abstention
+        row("Q2", "no_verify", True, False, hits=("c-gold",), cit=0.0, nli=0.2),        # citation + hallucination
+        row("O1", "no_verify", False, False, nli=1.0),                                  # missed abstention
+    ]
+    assert an.abstain_breakdown(rows, url_of, gold) == {"miss/model_insufficient": 1, "hit/no_supported_sentences": 1}
+    cats = sorted((c["qid"], c["category"]) for c in an.classify_errors(rows, url_of, gold))
+    assert cats == [("O1", "missed_abstention"), ("Q2", "citation_error"),
+                    ("Q2", "hallucination"), ("Q2", "over_abstention")]

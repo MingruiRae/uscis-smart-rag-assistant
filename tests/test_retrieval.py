@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 from src.retrieval import build_retriever
@@ -70,4 +72,5 @@ def test_rerank_on_sample(sample_chunks, fake_retriever_cls):
     base = fake_retriever_cls([(c["chunk_id"], 1.0) for c in sample_chunks])
     hits = RerankRetriever(base, sample_chunks, top_n=5).search("What is Form I-765 used for?", 3)
     _check_contract(hits, 3, {c["chunk_id"] for c in sample_chunks})
+    assert all(math.isfinite(s) for _, s in hits)  # NaN scores silently sort by chunk_id
     assert hits[0][0] == "sample-002"
