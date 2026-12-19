@@ -1,7 +1,7 @@
 # C8: Answer quality and error analysis
 
 Source: `results/answers_main_*` (test split, 59 questions: 48 answerable and 11 out_of_scope;
-generator `openai/gpt-oss-120b` on Groq; NLI `cross-encoder/nli-deberta-v3-small`).
+generator gemini-3.8-flash (Gemini API, paid tier); NLI `cross-encoder/nli-deberta-v3-small`).
 Tables are produced by `python -m src.eval.analyze_answers --tag main`:
 
 - `results/answers_analysis_main_by_qtype.csv`
@@ -124,11 +124,13 @@ chunk comes from a different green-card page than the gold page, for the same re
 
 ### 3.4 Generator noise
 
-**A-002** (seen in a trial run): the generator wrote "USC IS" with a narrow no-break space
-(U+202F) inside "USCIS". That single token dropped P(entail) from 0.996 to 0.089, and the
-answer was refused. The generator also emits non-breaking hyphens ("I‑485", U+2011). Text
-normalisation before NLI is needed. It has been implemented on a local branch, but the
-results above do not include it.
+**A-002** (seen in a trial run before the final Gemini runs): the generator wrote "USC IS" with
+a narrow no-break space (U+202F) inside "USCIS". That single token dropped P(entail) from 0.996
+to 0.089, and the answer was refused. That trial output also contained non-breaking hyphens
+("I‑485", U+2011). The final gemini-3.8-flash answers in `results/answers_main_*` contain neither
+character, so this does not affect the results above. Text normalisation before NLI is still
+worth adding in case a different model is used. It has been implemented on a local branch,
+but the results above do not include it.
 
 ## 4. Takeaways for the report
 

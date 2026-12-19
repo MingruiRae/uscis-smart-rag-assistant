@@ -30,7 +30,7 @@ raw HF data → clean.py (normalize/dedup/strip nav) → build_corpus.py (I-485/
 
 - Written from scratch. Do not reuse code from earlier projects.
 - **CPU only, no GPU.** Run only small models locally: embeddings, reranker, NLI.
-  Answer generation and LLM-as-judge go through free APIs (Gemini or Groq).
+  Answer generation and LLM-as-judge go through Gemini API (paid tier for final experiments; Groq supported as an alternative provider).
 - **LLM access goes only through `src/rag/llm.py: generate(prompt)`.** It uses an
   OpenAI-compatible client, reads provider/base_url/model/key from `.env`, and retries
   with backoff on rate limits.
