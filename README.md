@@ -21,32 +21,83 @@ source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install --upgrade pip
 pip install -r requirements.txt
 
-cp .env.example .env                 # 然后填入自己的 API key（见第 2 节）
-pytest                               # 应显示 "27 passed, 17 xfailed" 左右，没有 failed
+cp .env.example .env                 # 然后填入自己的 API key（见第 3 节）
+pytest                               # 应显示 "91 passed, 3 deselected"，没有 failed（macOS 上见下方已知问题）
 ```
 
 - 测试只用 `data/sample/` 的假数据，所有 LLM 调用都被 mock 掉，不消耗 API 额度。
-- `xfailed` 表示还没实现的占位函数。谁实现了哪个函数，就删掉对应测试上的 `@todo(...)`。
-- `pytest -m slow` 会运行需要下载 HF 模型的测试（dense、rerank、NLI），第一次运行会下载几百 MB。
+- 默认的 `pytest` 会跳过 3 个 slow 测试（`test_dense_on_sample`、`test_rerank_on_sample`、`test_nli_entailment`），它们需要下载 HF 模型（dense、rerank、NLI），要用 `pytest -m slow` 单独运行，第一次运行会下载几百 MB。
+- 已知问题：`tests/test_app.py::test_streamlit_ui_fake_mode` 在部分 macOS 环境下会触发 Segmentation fault（崩在 streamlit 测试运行器内部），导致整个 pytest 进程退出、看不到汇总。遇到这种情况，可以先跳过它运行其余测试：
+  ```bash
+  pytest --deselect tests/test_app.py::test_streamlit_ui_fake_mode   # 应显示 "90 passed, 4 deselected"
+  ```
 
-## 2. 申请免费 API key
+## 2. Data
 
-至少申请一个，最好两个都申请，这样一个被限流时可以切换到另一个。
+真实语料体积较大，不放进 git，存放在 Google Drive：
+
+| 文件 | 下载链接 |
+|---|---|
+| `chunks.jsonl` | https://drive.google.com/file/d/1r1XdGKeJALSURp1C-ADxYkPGh5GilMfc/view?usp=drive_link |
+| `metadata.json` | https://drive.google.com/file/d/1yTb2hz_x69xp_ecK8DP_Voh_9U8bvBQ6/view?usp=drive_link |
+| `SHA256SUMS.txt` | https://drive.google.com/file/d/11GjK-DLZ6KdecykbpHh4CZw8Sc9h115T/view?usp=drive_link |
+
+下载后把三个文件都放到 `data/processed/`，然后校验：
+
+```bash
+cd data/processed && shasum -a 256 -c SHA256SUMS.txt    # Linux: sha256sum -c SHA256SUMS.txt
+# 应输出：chunks.jsonl: OK / metadata.json: OK
+```
+
+- `chunks.jsonl` 共 2,408 个 chunk，来自 325 个页面；`metadata.json` 记录了数据快照的日期范围（2025-05-22 至 2025-06-04）和各类统计。
+- 也可以用 `python -m src.data.build_corpus --scope core` 从 HF 原始数据重新构建（见第 5 节）。
+- 评估集 `data/eval/eval_set.jsonl` 已纳入 git，无需下载。
+- 稠密检索的 FAISS 索引第一次运行时会自动构建，保存在 `data/processed/index/`。
+
+## 3. 申请 API key
+
+最终实验使用 Google Gemini（见第 4 节）。
 
 | 提供方 | 申请地址 | `.env` 设置 |
 |---|---|---|
 | Google Gemini | https://aistudio.google.com/apikey（Google 账号登录 → Create API key） | `LLM_PROVIDER=gemini`，`GEMINI_API_KEY=...` |
-| Groq | https://console.groq.com/keys（注册 → Create API Key） | `LLM_PROVIDER=groq`，`GROQ_API_KEY=...` |
 
-- 切换提供方只需改 `LLM_PROVIDER`。如果要换模型，设置 `LLM_MODEL`。默认模型见 [src/rag/llm.py](src/rag/llm.py) 里的 `PROVIDERS`。免费层的模型名和限额会变，用之前先到官网确认。
+- **最终实验使用的是 Gemini 付费层。** 免费层每天的请求数不够跑完全部实验：回答评估需要约 236 次生成调用（59 道测试题 × 4 个 retriever），加上 `--judge` 的评分调用。免费层只适合跑单题或 `--limit` 小规模测试。已缓存的调用不会重复计费。
+- 默认模型见 [src/rag/llm.py](src/rag/llm.py) 里的 `PROVIDERS`。如果要换模型，设置 `LLM_MODEL`，但这样结果就不再和 `results/` 中的一致。模型名和限额可能变化，用之前先到官网确认。
 - 遇到限流时会自动退避重试，次数由 `LLM_MAX_RETRIES` 控制。`LLM_MIN_INTERVAL` 设置两次调用之间至少间隔几秒，建议设为 4 左右。
 - 所有回复都缓存在 `.cache/llm/`（已加入 gitignore），重复运行同一个 prompt 不会再调用 API。查看缓存：`python -m src.rag.cache --stats`。
 - 验证 key 是否可用：`python -m src.rag.llm --prompt "Say hi in one word."`
 - **永远不要把 `.env` 或 key 提交到 git**，也不要贴到聊天群里。
 
-## 3. 各模块如何运行
+## 4. Final experiment configuration
 
-所有命令都在仓库根目录执行。每个脚本都支持 `--help`。在拿到真实数据（交接点 ②）之前，默认读取 `data/sample/`。
+`results/` 中最终实验（`answers_main_*`、`retrieval_main_*`）使用的配置如下：
+
+| 组件 | 设置 |
+|---|---|
+| LLM（回答生成） | Google Gemini，模型 `gemini-3.8-flash`，`temperature=0`，`max_tokens=2048` |
+| LLM-as-judge | 与回答生成使用同一模型和参数（`gemini-3.8-flash`，`temperature=0`，`max_tokens=2048`） |
+| 稠密检索 embedding | `BAAI/bge-small-en-v1.5`（384 维，FAISS 内积 + 归一化向量） |
+| 混合检索 | BM25 + dense，RRF 融合，`rrf_k=60` |
+| Reranker | `cross-encoder/ms-marco-MiniLM-L-6-v2`，对 hybrid 的前 20 条重新排序 |
+| NLI 验证 | `cross-encoder/nli-deberta-v3-small`，`P(entail) ≥ 0.5` 的句子保留 |
+| 拒答阈值 | 每个 retriever 一个，在 dev split 上调出，读取自 `results/thresholds.json` |
+| 其他 | top-k = 5，`--split test`（59 题），`--seed 42` |
+
+复现时 `.env` 需要这样设置：
+
+```bash
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=<你的 key>        # 或者设置 LLM_API_KEY
+# 不要设置 LLM_MODEL，这样会使用 src/rag/llm.py 中 PROVIDERS 的默认模型 gemini-3.8-flash
+```
+
+- 所有 LLM 调用都缓存在 `.cache/llm/`，缓存键包含 provider、model、temperature、max_tokens 和 prompt。换了模型或参数会重新调用 API，结果也会不同。
+- 从这一版起，`eval_answers` 写出的 `answers_<tag>_<retriever>_config.json` 会额外记录 `llm_provider`、`llm_model`、`temperature`、`max_tokens`。`results/` 里已有的 config 文件是在这之前生成的，没有这些字段。
+
+## 5. 各模块如何运行
+
+所有命令都在仓库根目录执行。每个脚本都支持 `--help`。不加 `--chunks` / `--eval` 时默认读取 `data/sample/` 的假数据；下面复现最终实验的命令都显式指向 `data/processed/` 和 `data/eval/` 下的真实数据。
 
 | 步骤 | 负责人 | 命令 |
 |---|---|---|
@@ -56,12 +107,12 @@ pytest                               # 应显示 "27 passed, 17 xfailed" 左右�
 | 合并候选题 | 各自 | `python -m src.data.combine_candidates --chunks data/processed/chunks.jsonl --name A --external data/eval/candidates_A_external.csv --llm data/eval/candidates_A_llm.csv --oos data/eval/oos_A.tsv`（外部题 + LLM 题去重 + 手写 out_of_scope，生成 `candidates_A.csv` 和 `review_A.md`；LLM 题请用 `--out` 另存，避免覆盖） |
 | CSV → 评估题 | 各自 | `python -m src.data.merge_eval convert --csv data/eval/candidates_A.csv --name A` |
 | 合并评估集 | A | `python -m src.data.merge_eval merge --chunks data/processed/chunks.jsonl` |
-| BM25 查询 | B | `python -m src.retrieval.bm25 --query "work permit" --k 5` |
+| BM25 查询 | B | `python -m src.retrieval.bm25 --chunks data/processed/chunks.jsonl --query "work permit" --k 5` |
 | 稠密索引 | B | `python -m src.retrieval.dense --chunks data/processed/chunks.jsonl --build` |
-| 检索评估 | B | `python -m src.eval.eval_retrieval --methods bm25 dense hybrid hybrid_rerank --tag main` |
-| 单题 RAG | C | `python -m src.rag.generate --retriever hybrid --question "What is Form I-765?"` |
-| 调拒答阈值 | C | `python -m src.rag.verify --tune --retriever hybrid` |
-| 回答评估 | C | `python -m src.eval.eval_answers --retriever hybrid --tag main` |
+| 检索评估 | B | `python -m src.eval.eval_retrieval --methods bm25 dense hybrid hybrid_rerank --chunks data/processed/chunks.jsonl --eval data/eval/eval_set.jsonl --tag main` |
+| 单题 RAG | C | `python -m src.rag.generate --chunks data/processed/chunks.jsonl --retriever hybrid --question "What is Form I-765?"` |
+| 调拒答阈值 | C | `python -m src.rag.verify --tune --retrievers bm25 dense hybrid hybrid_rerank --chunks data/processed/chunks.jsonl --eval data/eval/eval_set.jsonl`（写入 `results/thresholds.json`；也可以用 `--runs results/retrieval_main_runs.jsonl` 复用检索评估的结果，不必重新检索） |
+| 回答评估 | C | `python -m src.eval.eval_answers --retriever hybrid --chunks data/processed/chunks.jsonl --eval data/eval/eval_set.jsonl --split test --judge --tag main`（四个 retriever 各跑一次：`bm25`、`dense`、`hybrid`、`hybrid_rerank`） |
 | 演示 | A | `streamlit run app/streamlit_app.py -- --chunks data/processed/chunks.jsonl` |
 
 切换到真实数据有两种方法：
@@ -70,7 +121,7 @@ pytest                               # 应显示 "27 passed, 17 xfailed" 左右�
 
 所有实验输出都保存在 `results/`，图表在 `results/figures/`。
 
-## 4. Git 协作流程
+## 6. Git 协作流程
 
 1. **每人一个分支**：`a-data`、`b-retrieval`、`c-rag`，或者按功能命名，例如 `b/bm25`。
 2. **每次开工前先同步 main**：
@@ -84,7 +135,7 @@ pytest                               # 应显示 "27 passed, 17 xfailed" 左右�
 6. **改数据格式约定**（CLAUDE.md 里的那一节）之前，必须先在群里通知全组。约定、`src/common/schema.py`、`data/sample/` 和测试要在同一个 PR 里一起改。
 7. **不要提交**：`.env`、`data/raw/`、`data/processed/`、`.cache/`、模型文件。这些已经在 `.gitignore` 中。
 
-## 5. 目录结构
+## 7. 目录结构
 
 ```
 src/common/     共享工具：jsonl 读写、数据格式校验、URL 规范化、固定种子

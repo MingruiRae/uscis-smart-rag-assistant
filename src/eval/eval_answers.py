@@ -24,7 +24,7 @@ interrupted run (e.g. quota exhausted) resumes where it stopped.
 Outputs (results/):
     answers_<tag>_<retriever>_runs.jsonl     one row per (question, condition)
     answers_<tag>_<retriever>_metrics.csv    rows: (condition, q_type, metrics)
-    answers_<tag>_<retriever>_config.json    args + threshold used
+    answers_<tag>_<retriever>_config.json    args + threshold + LLM settings used
 
 Usage:
     python -m src.eval.eval_answers --retriever hybrid --chunks data/processed/chunks.jsonl \
@@ -35,6 +35,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import re
 from pathlib import Path
@@ -44,6 +45,35 @@ from src.common.seed import DEFAULT_SEED, set_seed
 from src.rag import generate, llm, verify
 
 CONDITIONS = ("no_verify", "verify")
+
+
+def llm_settings() -> dict:
+    """Provider, model and sampling params that llm.generate uses in this run.
+
+    Generation and the judge both call llm.generate with its default temperature
+    and max_tokens, so those defaults are read from its signature. Provider and
+    model come from the same .env resolution llm.generate uses.
+    """
+    try:
+        cfg = llm._config()
+        provider, model = cfg.provider, cfg.model
+    except Exception:  # bad LLM_PROVIDER etc.; the run itself would already have failed
+        provider = model = None
+    try:
+        params = inspect.signature(llm.generate).parameters
+    except (TypeError, ValueError):
+        params = {}
+
+    def default(name: str):
+        p = params.get(name)
+        return None if p is None or p.default is inspect.Parameter.empty else p.default
+
+    return {
+        "llm_provider": provider,
+        "llm_model": model,
+        "temperature": default("temperature"),
+        "max_tokens": default("max_tokens"),
+    }
 
 
 # ------------------------------------------------------------------------ metrics
@@ -239,7 +269,7 @@ def main() -> None:
     metrics.to_csv(out_dir / f"{prefix}_metrics.csv", index=False)
     with pd.option_context("display.width", 200, "display.max_columns", 20):
         print(metrics[metrics["q_type"] == "ALL"].round(3).to_string(index=False))
-    meta = {"args": vars(args), "threshold": threshold, "n_questions": len(items)}
+    meta = {"args": vars(args), "threshold": threshold, "n_questions": len(items), **llm_settings()}
     (out_dir / f"{prefix}_config.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print(f"[answers] wrote {out_dir / prefix}_*.{{jsonl,csv,json}}")
 

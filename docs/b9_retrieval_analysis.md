@@ -4,7 +4,7 @@ Source: `results/retrieval_main_*` (81 questions, 66 answerable; page-level rele
 `OMP_NUM_THREADS=1`) and `results/retrieval_bge_base_*` (embedding comparison).
 Figures: `results/figures/retrieval_main_{recall5,mrr,latency}.png`.
 
-## Overall (answerable questions)
+## Overall (Recall@5 and MRR@10 on 66 answerable questions; latency on all 81)
 
 | method | Recall@5 | MRR@10 | mean latency (ms) | p95 (ms) |
 |---|---|---|---|---|
@@ -33,12 +33,14 @@ Figures: `results/figures/retrieval_main_{recall5,mrr,latency}.png`.
   page equally often (0.44), but dense ranks it higher (MRR 0.38 vs. 0.27).
 - **RRF improves MRR more than Recall@5.** Hybrid has the best MRR of the fast methods (0.54), but
   its Recall@5 is just below BM25: when dense is weak, fusion promotes some dense misses.
-- **Reranking wins on every type,** at about 65× the hybrid latency (~0.9 s per query on CPU). That
-  cost is small next to LLM generation.
+- **Reranking has the highest Recall@5 on every type and the best MRR@10 on exact and cross-form
+  questions; on paraphrase questions hybrid (0.382) and dense (0.378) have higher MRR@10 than rerank
+  (0.362).** It costs about 65× the hybrid latency (~0.9 s per query on CPU), which is small next to
+  LLM generation.
 
 ## Failure patterns (per answerable question, which methods hit)
 
-- 32/66: all four methods hit. 14/66: all four miss; 11 of these are paraphrases.
+- 32/66: all four methods hit. 14/66: all four miss (10 paraphrase, 2 exact, 2 cross-form).
 - 10 questions are hit by BM25 but missed by dense. Most contain exact terms, e.g. A-017 "INA 245(i)
   interview", C-045 "Form I-485 pending".
 - 4 questions are hit by dense but missed by BM25. All are lay paraphrases, e.g. B-008 "my child might
